@@ -1,10 +1,202 @@
 (function() {
+  // Default styles — injected once, overridable by any user stylesheet loaded after
+  const LIGHTBOX_CSS = `
+.lightbox {
+  position: fixed;
+  top: 0;
+  left: 0;
+  width: 100%;
+  height: 100%;
+  background-color: rgba(0, 0, 0, 0.9);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  z-index: 1000;
+  opacity: 0;
+  visibility: hidden;
+  transition: opacity 0.3s ease, visibility 0.3s ease;
+  backdrop-filter: blur(5px);
+  -webkit-backdrop-filter: blur(5px);
+}
+
+.lightbox.active {
+  opacity: 1;
+  visibility: visible;
+}
+
+.lightbox-content {
+  position: relative;
+  max-width: 92%;
+  max-height: 80%;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  transition: transform 0.3s ease;
+}
+
+.lightbox-image {
+  max-width: 100%;
+  max-height: 75vh;
+  object-fit: contain;
+  box-shadow: 0 5px 25px rgba(0, 0, 0, 0.2);
+  border-radius: 4px;
+  transition: opacity 0.3s ease, transform 0.15s cubic-bezier(0.4, 0.0, 0.2, 1);
+  transform-origin: center;
+  touch-action: none;
+  will-change: transform;
+  cursor: zoom-in;
+  backface-visibility: hidden;
+  -webkit-backface-visibility: hidden;
+}
+
+.lightbox-image[src$=".svg"] {
+  width: 80vw;
+  height: auto;
+}
+
+.lightbox-image.zoomed {
+  cursor: grab;
+}
+
+.lightbox-image.zoomed:active {
+  cursor: grabbing;
+}
+
+.lightbox-caption {
+  color: white;
+  padding: 12px 16px;
+  text-align: center;
+  font-size: 16px;
+  width: 100%;
+  max-width: 80%;
+  margin-bottom: 15px;
+  font-weight: 300;
+  opacity: 0.9;
+  transition: opacity 0.3s ease;
+  background-color: rgba(0, 0, 0, 0.5);
+  border-radius: 4px;
+  backdrop-filter: blur(5px);
+  -webkit-backdrop-filter: blur(5px);
+}
+
+.lightbox-controls {
+  position: fixed;
+  bottom: 30px;
+  left: 0;
+  right: 0;
+  display: flex;
+  justify-content: center;
+  gap: 20px;
+  z-index: 1001;
+  transition: opacity 0.3s ease;
+}
+
+.lightbox-close,
+.lightbox-prev,
+.lightbox-next,
+.lightbox-download {
+  background: rgba(255, 255, 255, 0.15);
+  color: white;
+  border: none;
+  width: 44px;
+  height: 44px;
+  font-size: 24px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  transition: all 0.2s ease;
+  border-radius: 50%;
+  backdrop-filter: blur(5px);
+  -webkit-backdrop-filter: blur(5px);
+}
+
+.lightbox-close:hover,
+.lightbox-prev:hover,
+.lightbox-next:hover,
+.lightbox-download:hover {
+  background-color: rgba(255, 255, 255, 0.25);
+  transform: scale(1.05);
+}
+
+.lightbox-close {
+  font-size: 24px;
+}
+
+.fade-out {
+  opacity: 0;
+}
+
+.lightbox-loading {
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  transform: translate(-50%, -50%);
+  width: 40px;
+  height: 40px;
+  border: 3px solid rgba(255, 255, 255, 0.2);
+  border-radius: 50%;
+  border-top-color: white;
+  animation: spin 1s ease-in-out infinite;
+  display: none;
+}
+
+.lightbox.loading .lightbox-loading {
+  display: block;
+}
+
+@keyframes spin {
+  to { transform: translate(-50%, -50%) rotate(360deg); }
+}
+
+.lightbox-fade {
+  opacity: 0;
+  transition: opacity 0.25s ease;
+}
+
+.lightbox-fade-in {
+  opacity: 1;
+}
+
+@media (max-width: 768px) {
+  .lightbox-controls {
+    bottom: 20px;
+  }
+
+  .lightbox-close,
+  .lightbox-prev,
+  .lightbox-next,
+  .lightbox-download {
+    width: 40px;
+    height: 40px;
+  }
+
+  .lightbox-caption {
+    font-size: 14px;
+    padding: 8px 12px;
+    margin-bottom: 10px;
+  }
+}
+`;
+
+  // Inject default CSS once (id allows users to remove/replace it if needed)
+  function injectStyles() {
+    if (document.getElementById('docsify-lightbox-style')) return;
+    const style = document.createElement('style');
+    style.id = 'docsify-lightbox-style';
+    style.textContent = LIGHTBOX_CSS;
+    document.head.appendChild(style);
+  }
+
   const lightboxPlugin = (hook, vm) => {
     // Variables needed for navigation
     let currentLightboxImage = null;
     
-    // Add lightbox HTML to the document
+    // Add lightbox HTML and CSS to the document
     hook.mounted(() => {
+      injectStyles();
+
       const lightbox = document.createElement('div');
       lightbox.id = 'image-lightbox';
       lightbox.className = 'lightbox';
@@ -683,13 +875,6 @@
       // Remove any previous instance of the navigateImages function to avoid duplicates
       if (typeof navigateImages === 'function') {
         // Remove old function
-      }
-      
-      function closeLightbox() {
-        lightbox.classList.remove('active');
-        document.body.style.overflow = '';
-        clearTimeout(inactivityTimer);
-        resetZoom();
       }
     });
 
