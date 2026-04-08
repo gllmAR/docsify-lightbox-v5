@@ -10,3 +10,6 @@ if sidebar is not functional, this plugin may not work
 
 [images](./images_gallery/README.md)
 
+![capy-oke](./medias/capi-oke.svg)
+
+![vector](./medias/vector-complex.svg)

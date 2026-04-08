@@ -47,6 +47,11 @@
   -webkit-backface-visibility: hidden;
 }
 
+.lightbox-image[src$=".svg"] {
+  width: 80vw;
+  height: auto;
+}
+
 .lightbox-image.zoomed {
   cursor: grab; /* Show grab cursor when zoomed */
 }
