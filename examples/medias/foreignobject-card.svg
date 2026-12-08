@@ -1,0 +1,87 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 900 440" role="img"
+     aria-labelledby="fo-title fo-desc">
+  <title id="fo-title">HTML inside SVG</title>
+  <desc id="fo-desc">A foreignObject embeds real HTML with wrapping text, buttons and CSS. The button toggles a theme with JavaScript.</desc>
+
+  <style>
+    .bg { fill: #0f1220; }
+    text { font-family: system-ui, -apple-system, "Segoe UI", sans-serif; fill: #dfe6ff; }
+    .title { font-size: 24px; font-weight: 600; }
+    .sub { font-size: 13px; fill: #8f9bd0; }
+
+    .card {
+      font-family: system-ui, -apple-system, "Segoe UI", sans-serif;
+      background: #171c33;
+      color: #dfe6ff;
+      border: 1px solid #2a3050;
+      border-radius: 14px;
+      padding: 22px 24px;
+      height: 100%;
+      box-sizing: border-box;
+      display: flex;
+      flex-direction: column;
+      gap: 12px;
+      transition: background .25s, color .25s;
+    }
+    .card.light { background: #f5f7ff; color: #1b2140; border-color: #c9d2ee; }
+    .card h3 { margin: 0; font-size: 18px; }
+    .card p { margin: 0; font-size: 13px; line-height: 1.55; opacity: .85; }
+    .card code { font-family: ui-monospace, SFMono-Regular, monospace; font-size: 12px;
+                 background: rgba(79, 127, 255, .18); padding: 1px 5px; border-radius: 4px; }
+    .row { display: flex; gap: 10px; margin-top: auto; }
+    .card button {
+      font: inherit; font-size: 13px; cursor: pointer;
+      border: 1px solid #4f7fff; background: #1f2b56; color: #dfe6ff;
+      padding: 8px 14px; border-radius: 999px; transition: background .2s;
+    }
+    .card button:hover { background: #2b3a7a; }
+    .card.light button { background: #dfe6ff; color: #1b2140; }
+    .badge { display: inline-block; font-size: 11px; letter-spacing: .08em; text-transform: uppercase;
+             color: #3ddc97; border: 1px solid #3ddc97; border-radius: 999px; padding: 2px 8px; width: fit-content; }
+  </style>
+
+  <rect class="bg" width="900" height="440" rx="14"/>
+  <text class="title" x="40" y="56">HTML inside SVG</text>
+  <text class="sub" x="40" y="80">&lt;foreignObject&gt; gives you real HTML: wrapping text, buttons, flexbox.</text>
+
+  <foreignObject x="40" y="110" width="820" height="270">
+    <div xmlns="http://www.w3.org/1999/xhtml" class="card" id="card">
+      <span class="badge">foreignObject</span>
+      <h3 id="heading">Text wraps like normal HTML</h3>
+      <p>
+        Long paragraphs reflow with the box, which plain SVG <code>&lt;text&gt;</code> cannot do.
+        The card below is a <code>&lt;div&gt;</code> with flexbox; the buttons are real
+        <code>&lt;button&gt;</code> elements styled by the SVG's own stylesheet.
+      </p>
+      <p id="state">Theme: dark. Scripts run because this file is opened as an &lt;object&gt;.</p>
+      <div class="row">
+        <button type="button" id="toggle">Toggle theme</button>
+        <button type="button" id="count">Clicked 0 times</button>
+      </div>
+    </div>
+  </foreignObject>
+
+  <text class="sub" x="40" y="412">In an &lt;img&gt; tag the markup still renders, but the buttons do nothing.</text>
+
+  <script><![CDATA[
+    (function () {
+      var card = document.getElementById('card');
+      var state = document.getElementById('state');
+      var toggle = document.getElementById('toggle');
+      var countBtn = document.getElementById('count');
+      var clicks = 0;
+
+      toggle.addEventListener('click', function () {
+        var light = card.classList.toggle('light');
+        state.textContent = 'Theme: ' + (light ? 'light' : 'dark') +
+          '. Scripts run because this file is opened as an <object>.';
+      });
+
+      countBtn.addEventListener('click', function () {
+        clicks++;
+        countBtn.textContent = 'Clicked ' + clicks + (clicks === 1 ? ' time' : ' times');
+      });
+    })();
+  ]]></script>
+</svg>

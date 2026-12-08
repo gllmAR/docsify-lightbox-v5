@@ -1,0 +1,129 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 900 470" role="img"
+     aria-labelledby="pipeline-title pipeline-desc">
+  <title id="pipeline-title">Script-driven pipeline</title>
+  <desc id="pipeline-desc">Click or press Enter on each stage to run the pipeline. The progress bar and status text are updated by JavaScript inside the SVG.</desc>
+
+  <style>
+    text { font-family: system-ui, -apple-system, "Segoe UI", sans-serif; fill: #dfe6ff; }
+    .bg { fill: #0f1220; }
+    .title { font-size: 24px; font-weight: 600; }
+    .sub { font-size: 13px; fill: #8f9bd0; }
+    .stage rect { fill: #171c33; stroke: #3a4470; stroke-width: 2; transition: fill .2s, stroke .2s; }
+    .stage:hover rect { fill: #1d2444; stroke: #4f7fff; }
+    .stage:focus { outline: none; }
+    .stage:focus rect { stroke: #ffd166; }
+    .stage text { font-size: 14px; text-anchor: middle; }
+    .stage .dot { fill: #3a4470; transition: fill .25s; }
+    .stage.done rect { fill: #12352a; stroke: #3ddc97; }
+    .stage.done .dot { fill: #3ddc97; }
+    .stage.done text { fill: #9ff0c8; }
+    .wire { stroke: #2a3050; stroke-width: 2; stroke-dasharray: 5 5; }
+    .track { fill: #171c33; }
+    .bar { fill: #4f7fff; transition: width .35s ease; }
+    #status { font-size: 14px; fill: #aab4e0; }
+    #status.done { fill: #3ddc97; }
+    .btn rect { fill: #1b2140; stroke: #3a4470; stroke-width: 2; }
+    .btn:hover rect { fill: #222a52; stroke: #4f7fff; }
+    .btn:focus { outline: none; }
+    .btn:focus rect { stroke: #ffd166; }
+    .btn text { font-size: 13px; text-anchor: middle; }
+  </style>
+
+  <rect class="bg" width="900" height="470" rx="14"/>
+
+  <text class="title" x="40" y="56">Script-driven SVG</text>
+  <text class="sub" x="40" y="80">Click a stage (or Tab + Enter). Everything below is updated by JS inside the file.</text>
+
+  <g id="stages">
+    <g class="stage" data-stage="0" tabindex="0" role="button" aria-label="Stage fetch">
+      <rect x="40"  y="130" width="180" height="110" rx="12"/>
+      <circle class="dot" cx="70" cy="165" r="7"/>
+      <text x="130" y="170">fetch</text>
+      <text x="130" y="212" font-size="11" fill="#8f9bd0">clone repo</text>
+    </g>
+    <g class="stage" data-stage="1" tabindex="0" role="button" aria-label="Stage build">
+      <rect x="250" y="130" width="180" height="110" rx="12"/>
+      <circle class="dot" cx="280" cy="165" r="7"/>
+      <text x="340" y="170">build</text>
+      <text x="340" y="212" font-size="11" fill="#8f9bd0">bundle assets</text>
+    </g>
+    <g class="stage" data-stage="2" tabindex="0" role="button" aria-label="Stage test">
+      <rect x="460" y="130" width="180" height="110" rx="12"/>
+      <circle class="dot" cx="490" cy="165" r="7"/>
+      <text x="550" y="170">test</text>
+      <text x="550" y="212" font-size="11" fill="#8f9bd0">smoke suite</text>
+    </g>
+    <g class="stage" data-stage="3" tabindex="0" role="button" aria-label="Stage deploy">
+      <rect x="670" y="130" width="180" height="110" rx="12"/>
+      <circle class="dot" cx="700" cy="165" r="7"/>
+      <text x="760" y="170">deploy</text>
+      <text x="760" y="212" font-size="11" fill="#8f9bd0">publish</text>
+    </g>
+
+    <path class="wire" d="M220 185 H 250 M 430 185 H 460 M 640 185 H 670"/>
+  </g>
+
+  <rect class="track" x="40" y="300" width="700" height="12" rx="6"/>
+  <rect id="bar" class="bar" x="40" y="300" width="0" height="12" rx="6"/>
+
+  <text id="status" x="40" y="352">0 / 4 stages complete</text>
+
+  <g id="reset" class="btn" tabindex="0" role="button" aria-label="Reset pipeline">
+    <rect x="760" y="330" width="100" height="34" rx="17"/>
+    <text x="810" y="352">reset</text>
+  </g>
+
+  <text class="sub" x="40" y="430">Same file in an &lt;img&gt; tag: nothing above would work.</text>
+
+  <script><![CDATA[
+    (function () {
+      var stages = Array.prototype.slice.call(document.querySelectorAll('.stage'));
+      var bar = document.getElementById('bar');
+      var status = document.getElementById('status');
+      var total = stages.length;
+      var trackWidth = 700;
+      var done = 0;
+
+      function render() {
+        bar.setAttribute('width', String(Math.round(trackWidth * done / total)));
+        status.textContent = done + ' / ' + total + ' stages complete' +
+          (done === total ? ' — build succeeded' : '');
+        status.classList.toggle('done', done === total);
+      }
+
+      function run(stage) {
+        if (stage.classList.contains('done')) return;
+        stage.classList.add('done');
+        done++;
+        render();
+      }
+
+      stages.forEach(function (stage) {
+        stage.addEventListener('click', function () { run(stage); });
+        stage.addEventListener('keydown', function (event) {
+          if (event.key === 'Enter' || event.key === ' ') {
+            event.preventDefault();
+            run(stage);
+          }
+        });
+      });
+
+      var reset = document.getElementById('reset');
+      function resetAll() {
+        stages.forEach(function (stage) { stage.classList.remove('done'); });
+        done = 0;
+        render();
+      }
+      reset.addEventListener('click', resetAll);
+      reset.addEventListener('keydown', function (event) {
+        if (event.key === 'Enter' || event.key === ' ') {
+          event.preventDefault();
+          resetAll();
+        }
+      });
+
+      render();
+    })();
+  ]]></script>
+</svg>

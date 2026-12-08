@@ -1,0 +1,380 @@
+/**
+ * End-to-end test in a real browser (Puppeteer).
+ *
+ *   npm run test:e2e
+ *
+ * Serves the repo, loads the Docsify demo site and exercises the lightbox:
+ * open, wheel zoom, Escape, interactive SVG (<object> + script execution),
+ * per-image opt-out and single-step navigation.
+ *
+ * Puppeteer lookup order:
+ *   1. local `node_modules`
+ *   2. $PUPPETEER_MODULE (path to a puppeteer package)
+ *   3. global Homebrew mermaid-cli install (dev convenience)
+ */
+import { createServer } from 'node:http';
+import { createReadStream, existsSync, statSync } from 'node:fs';
+import { extname, join, normalize } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import assert from 'node:assert/strict';
+import { createRequire } from 'node:module';
+
+const ROOT = fileURLToPath(new URL('..', import.meta.url));
+const require = createRequire(import.meta.url);
+
+const PUPPETEER_CANDIDATES = [
+  'puppeteer',
+  process.env.PUPPETEER_MODULE,
+  '/opt/homebrew/lib/node_modules/@mermaid-js/mermaid-cli/node_modules/puppeteer'
+].filter(Boolean);
+
+let puppeteer = null;
+for (const candidate of PUPPETEER_CANDIDATES) {
+  try {
+    puppeteer = require(candidate);
+    break;
+  } catch {
+    /* try next */
+  }
+}
+if (!puppeteer) {
+  console.log('SKIP: puppeteer not found (npm i -D puppeteer or set PUPPETEER_MODULE)');
+  process.exit(0);
+}
+
+const MIME = {
+  '.html': 'text/html; charset=utf-8',
+  '.js': 'text/javascript; charset=utf-8',
+  '.mjs': 'text/javascript; charset=utf-8',
+  '.css': 'text/css; charset=utf-8',
+  '.svg': 'image/svg+xml',
+  '.md': 'text/markdown; charset=utf-8',
+  '.webp': 'image/webp',
+  '.png': 'image/png',
+  '.jpg': 'image/jpeg',
+  '.json': 'application/json'
+};
+
+const server = createServer((req, res) => {
+  const url = decodeURIComponent((req.url || '/').split('?')[0]);
+  let file = normalize(join(ROOT, url));
+  if (!file.startsWith(ROOT)) {
+    res.writeHead(403).end('forbidden');
+    return;
+  }
+  if (existsSync(file) && statSync(file).isDirectory()) file = join(file, 'index.html');
+  if (!existsSync(file)) {
+    res.writeHead(404).end('not found');
+    return;
+  }
+  res.writeHead(200, { 'content-type': MIME[extname(file)] || 'application/octet-stream' });
+  createReadStream(file).pipe(res);
+});
+
+const results = [];
+const check = (name, fn) => results.push({ name, fn });
+
+const tick = (ms) => new Promise((r) => setTimeout(r, ms));
+
+const scaleOf = (page) =>
+  page.$eval('.lightbox-image', (img) => {
+    const m = /matrix\(([^)]+)\)/.exec(getComputedStyle(img).transform);
+    return m ? parseFloat(m[1].split(',')[0]) : 1;
+  });
+
+const waitFor = async (page, fn, timeout = 5000) => {
+  const start = Date.now();
+  for (;;) {
+    if (await page.evaluate(fn)) return true;
+    if (Date.now() - start > timeout) return false;
+    await tick(100);
+  }
+};
+
+check('lightbox mounts and stays closed', async (page) => {
+  await page.waitForSelector('#image-lightbox');
+  assert.equal(await page.$eval('#image-lightbox', (el) => el.getAttribute('aria-hidden')), 'true');
+  assert.equal(await page.$eval('#image-lightbox', (el) => el.classList.contains('active')), false);
+});
+
+check('clicking a markdown image opens it and closes with Escape', async (page) => {
+  await page.evaluate(() => document.querySelector('.markdown-section img').click());
+  await page.waitForFunction(() =>
+    document.querySelector('#image-lightbox').classList.contains('active')
+  );
+  const src = await page.$eval('.lightbox-image', (img) => img.getAttribute('src'));
+  assert.match(src, /images_0\.webp$/);
+  // dialog semantics: focus lands in the dialog, closed dialog is inert
+  assert.equal(
+    await page.evaluate(() => document.activeElement.className),
+    'lightbox-close',
+    'focus should move to the close button'
+  );
+  assert.equal(await page.$eval('#image-lightbox', (el) => el.inert), false);
+  assert.equal(await page.evaluate(() => document.body.style.overflow), 'hidden');
+  assert.equal(await page.$eval('#image-lightbox', (el) => el.dataset.mode), 'zoom');
+
+  await page.keyboard.press('Escape');
+  await tick(150);
+  assert.equal(
+    await page.$eval('#image-lightbox', (el) => el.classList.contains('active')),
+    false
+  );
+  assert.equal(await page.evaluate(() => document.body.style.overflow), '');
+  assert.equal(await page.$eval('#image-lightbox', (el) => el.inert), true);
+  assert.equal(await page.$eval('#image-lightbox', (el) => el.getAttribute('aria-hidden')), 'true');
+});
+
+check('wheel over the image zooms, and zoom anchors under the cursor', async (page) => {
+  await page.evaluate(() => document.querySelector('.markdown-section img').click());
+  await tick(200);
+
+  const box = await page.$eval('.lightbox-image', (img) => {
+    const r = img.getBoundingClientRect();
+    return { x: r.left + r.width / 2, y: r.top + r.height / 2 };
+  });
+
+  await page.mouse.move(box.x, box.y);
+  await page.mouse.wheel({ deltaY: -400 });
+  await tick(150);
+  assert.ok((await scaleOf(page)) > 1.1, 'expected zoom > 1.1');
+
+  // pan while zoomed with a drag
+  const before = await page.$eval('.lightbox-image', (img) => img.style.transform);
+  await page.mouse.down();
+  await page.mouse.move(box.x + 40, box.y + 20, { steps: 5 });
+  await page.mouse.up();
+  const after = await page.$eval('.lightbox-image', (img) => img.style.transform);
+  assert.notEqual(after, before, 'drag should translate a zoomed image');
+
+  // zoom back out snaps to 1
+  await page.mouse.wheel({ deltaY: 1200 });
+  await tick(350);
+  assert.ok((await scaleOf(page)) < 1.1, 'expected snap back to 1');
+
+  await page.keyboard.press('Escape');
+  await tick(150);
+});
+
+check('interactive SVG renders in <object> and runs its own script', async (page) => {
+  const handle = await page.evaluateHandle(() =>
+    Array.from(document.querySelectorAll('.markdown-section img')).find(
+      (img) => img.dataset.lightbox === 'interactive'
+    )
+  );
+  const clicked = await page.evaluate((el) => {
+    if (!el) return false;
+    el.click();
+    return true;
+  }, handle);
+  assert.ok(clicked, 'interactive demo image found in README');
+
+  await page.waitForSelector('.lightbox-svg object');
+  await tick(500);
+
+  assert.equal(await page.$eval('#image-lightbox', (el) => el.dataset.mode), 'interactive');
+  assert.equal(await page.$eval('.lightbox-image', (el) => el.hidden), true);
+
+  const info = await page.evaluate(() => {
+    const obj = document.querySelector('.lightbox-svg object');
+    const doc = obj.contentDocument;
+    return {
+      hasSvg: !!doc && !!doc.querySelector('svg'),
+      scriptRan: !!doc && doc.documentElement.getAttribute('data-svg-script-ran') === '1',
+      animation: !!doc && typeof doc.querySelector('style')?.textContent === 'string'
+    };
+  });
+  assert.equal(info.hasSvg, true, 'object content document has an <svg>');
+  assert.equal(info.scriptRan, true, 'scripts inside the SVG executed');
+  assert.equal(info.animation, true, 'SVG stylesheet present (CSS animation runs)');
+
+  await page.keyboard.press('Escape');
+  await tick(200);
+  assert.equal(await page.$('.lightbox-svg object'), null, 'object torn down on close');
+});
+
+check('inline SVG is injected into the page (no <object>)', async (page) => {
+  const ok = await page.evaluate(() => {
+    const el = Array.from(document.querySelectorAll('.markdown-section img')).find(
+      (img) => img.dataset.lightbox === 'inline'
+    );
+    if (!el) return false;
+    el.click();
+    return true;
+  });
+  assert.ok(ok, 'inline demo image found');
+
+  const injected = await waitFor(page, () => !!document.querySelector('.lightbox-svg > svg'));
+  assert.equal(injected, true, 'inline <svg> injected');
+  assert.equal(await page.$('.lightbox-svg object'), null);
+  assert.equal(
+    await page.evaluate(
+      () => document.querySelectorAll('.lightbox-svg svg script').length
+    ),
+    0,
+    'scripts stripped in inline mode'
+  );
+
+  await page.keyboard.press('Escape');
+  await tick(200);
+});
+
+check('opted-out image does not open the lightbox', async (page) => {
+  const ok = await page.evaluate(() => {
+    const el = Array.from(document.querySelectorAll('.markdown-section img')).find(
+      (img) => img.dataset.lightbox === 'off'
+    );
+    if (!el) return false;
+    el.click();
+    return true;
+  });
+  assert.ok(ok, 'opt-out demo image found');
+  await tick(200);
+  assert.equal(
+    await page.$eval('#image-lightbox', (el) => el.classList.contains('active')),
+    false
+  );
+});
+
+check('examples page: script-driven SVG reacts to clicks inside <object>', async (page) => {
+  await page.goto(page.url().split('#')[0] + '#/examples/', { waitUntil: 'networkidle2' });
+  await page.waitForSelector('.markdown-section img');
+  await tick(300);
+
+  const opened = await page.evaluate(() => {
+    const el = Array.from(document.querySelectorAll('.markdown-section img')).find((img) =>
+      img.src.endsWith('pipeline-js.svg') && img.dataset.lightbox === 'interactive'
+    );
+    if (!el) return false;
+    el.click();
+    return true;
+  });
+  assert.ok(opened, 'pipeline example found on the examples page');
+
+  await page.waitForSelector('.lightbox-svg object');
+  await tick(600);
+
+  const before = await page.evaluate(() => {
+    const doc = document.querySelector('.lightbox-svg object').contentDocument;
+    return { status: doc.getElementById('status').textContent, done: doc.querySelectorAll('.stage.done').length };
+  });
+  assert.equal(before.done, 0);
+  assert.match(before.status, /0 \/ 4/);
+
+  // click two stages inside the SVG document
+  const after = await page.evaluate(() => {
+    const doc = document.querySelector('.lightbox-svg object').contentDocument;
+    const stages = doc.querySelectorAll('.stage');
+    stages[0].dispatchEvent(new doc.defaultView.MouseEvent('click', { bubbles: true }));
+    stages[1].dispatchEvent(new doc.defaultView.MouseEvent('click', { bubbles: true }));
+    return {
+      done: doc.querySelectorAll('.stage.done').length,
+      status: doc.getElementById('status').textContent,
+      barWidth: Number(doc.getElementById('bar').getAttribute('width'))
+    };
+  });
+  assert.equal(after.done, 2, 'clicking a stage marks it done');
+  assert.match(after.status, /2 \/ 4/);
+  assert.ok(after.barWidth > 0, 'progress bar updated by the SVG script');
+
+  await page.keyboard.press('Escape');
+  await tick(200);
+});
+
+check('examples page: ad-hoc docsifyLightbox.open({src}) works', async (page) => {
+  const result = await page.evaluate(() =>
+    window.docsifyLightbox.open({
+      src: './examples/medias/foreignobject-card.svg',
+      alt: 'HTML card',
+      mode: 'interactive'
+    })
+  );
+  assert.equal(result, true);
+  await page.waitForSelector('.lightbox-svg object');
+  await tick(500);
+
+  const html = await page.evaluate(() => {
+    const doc = document.querySelector('.lightbox-svg object').contentDocument;
+    const card = doc.getElementById('card');
+    doc.getElementById('toggle').dispatchEvent(new doc.defaultView.MouseEvent('click', { bubbles: true }));
+    return { hasCard: !!card, light: card.classList.contains('light') };
+  });
+  assert.equal(html.hasCard, true, 'foreignObject HTML present');
+  assert.equal(html.light, true, 'button inside foreignObject toggled the theme');
+
+  await page.keyboard.press('Escape');
+  await tick(200);
+});
+
+check('gallery: one Next click advances exactly one image', async (page) => {
+  await page.goto(page.url().split('#')[0] + '#/images_gallery/', { waitUntil: 'networkidle2' });
+  await page.waitForSelector('.markdown-section img');
+  await tick(300);
+
+  // Expected order comes from the DOM (the gallery is sorted lexicographically).
+  const order = await page.$$eval('.markdown-section img', (imgs) =>
+    imgs.map((img) => img.src)
+  );
+  assert.ok(order.length > 3);
+
+  await page.evaluate(() => document.querySelector('.markdown-section img').click());
+  await page.waitForFunction(() =>
+    document.querySelector('#image-lightbox').classList.contains('active')
+  );
+  assert.equal(await page.$eval('.lightbox-image', (img) => img.src), order[0]);
+
+  for (const step of [1, 2, 3]) {
+    await page.click('.lightbox-next');
+    await tick(600);
+    const src = await page.$eval('.lightbox-image', (img) => img.src);
+    assert.ok(
+      src.endsWith(order[step]),
+      `step ${step}: expected ${order[step]}, got ${src} (duplicate listeners would skip an image)`
+    );
+  }
+});
+
+/* -------------------------------------------------------------------- run */
+
+const port = await new Promise((resolve) => {
+  server.listen(0, '127.0.0.1', () => resolve(server.address().port));
+});
+
+const browser = await puppeteer.launch({
+  headless: true,
+  args: ['--no-sandbox', '--disable-dev-shm-usage']
+});
+
+let failures = 0;
+try {
+  const page = await browser.newPage();
+  await page.setViewport({ width: 1280, height: 900 });
+  page.on('pageerror', (err) => console.error('  [page error]', err.message));
+  page.on('console', (msg) => {
+    // Docsify probes for _sidebar.md in every folder and browsers ask for
+    // favicon.ico; those 404s are expected and not plugin errors.
+    if (msg.type() === 'error' && !/Failed to load resource/.test(msg.text())) {
+      console.error('  [console]', msg.text());
+    }
+  });
+
+  await page.goto(`http://127.0.0.1:${port}/index.html`, { waitUntil: 'networkidle2' });
+  await waitFor(page, () => !!window.docsifyLightbox, 15000);
+
+  for (const { name, fn } of results) {
+    try {
+      await fn(page);
+      console.log(`✔ ${name}`);
+    } catch (err) {
+      failures++;
+      console.log(`✖ ${name}`);
+      console.log('   ', err.message.split('\n')[0]);
+    }
+  }
+} finally {
+  await browser.close();
+  server.close();
+}
+
+console.log(failures ? `\n${failures} e2e check(s) failed` : '\nall e2e checks passed');
+process.exit(failures ? 1 : 0);

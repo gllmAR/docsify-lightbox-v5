@@ -1,0 +1,96 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 800 450" role="img"
+     aria-labelledby="demo-title demo-desc">
+  <title id="demo-title">Interactive SVG demo</title>
+  <desc id="demo-desc">A small animated diagram with hover tooltips and a clickable link.</desc>
+
+  <style>
+    .bg   { fill: #0f1220; }
+    .grid { stroke: #2a3050; stroke-width: 1; }
+    .bar  { fill: url(#grad); transform-box: fill-box; transform-origin: bottom;
+            animation: grow 1.6s cubic-bezier(.2,.8,.2,1) both; }
+    .bar:nth-of-type(2) { animation-delay: .1s; }
+    .bar:nth-of-type(3) { animation-delay: .2s; }
+    .bar:nth-of-type(4) { animation-delay: .3s; }
+    .bar:nth-of-type(5) { animation-delay: .4s; }
+    @keyframes grow { from { transform: scaleY(0); } to { transform: scaleY(1); } }
+
+    .node { fill: #1b2140; stroke: #4f7fff; stroke-width: 2; transition: fill .2s, stroke .2s; }
+    .node:hover, .node:focus { fill: #2b3a7a; stroke: #9db6ff; outline: none; }
+    .link { stroke: #4f7fff; stroke-width: 2; fill: none;
+            stroke-dasharray: 6 6; animation: flow 1.2s linear infinite; }
+    @keyframes flow { to { stroke-dashoffset: -12; } }
+
+    .tip      { opacity: 0; transition: opacity .2s; pointer-events: none; }
+    .node:hover + .tip, .node:focus + .tip { opacity: 1; }
+
+    text      { font-family: system-ui, -apple-system, "Segoe UI", sans-serif; fill: #dfe6ff; }
+    .title    { font-size: 24px; font-weight: 600; }
+    .sub      { font-size: 13px; fill: #8f9bd0; }
+    .label    { font-size: 12px; fill: #aab4e0; }
+    .tip-text { font-size: 12px; fill: #0f1220; }
+    a:focus .cta, a:hover .cta { fill: #ffd166; }
+    .cta { font-size: 13px; font-weight: 600; fill: #ffe9a8; }
+  </style>
+
+  <defs>
+    <linearGradient id="grad" x1="0" y1="1" x2="0" y2="0">
+      <stop offset="0%" stop-color="#4f7fff"/>
+      <stop offset="100%" stop-color="#9db6ff"/>
+    </linearGradient>
+  </defs>
+
+  <rect class="bg" width="800" height="450" rx="14"/>
+
+  <text class="title" x="40" y="56">Interactive SVG</text>
+  <text class="sub" x="40" y="80">CSS animation · hover tooltips · real link — works inside the lightbox</text>
+
+  <!-- grid + bars -->
+  <g>
+    <g class="grid">
+      <line x1="40" y1="360" x2="440" y2="360"/>
+      <line x1="40" y1="300" x2="440" y2="300"/>
+      <line x1="40" y1="240" x2="440" y2="240"/>
+    </g>
+    <rect class="bar" x="60"  y="240" width="52" height="120" rx="6"/>
+    <rect class="bar" x="140" y="190" width="52" height="170" rx="6"/>
+    <rect class="bar" x="220" y="260" width="52" height="100" rx="6"/>
+    <rect class="bar" x="300" y="150" width="52" height="210" rx="6"/>
+    <rect class="bar" x="380" y="210" width="52" height="150" rx="6"/>
+    <g class="label">
+      <text x="60"  y="384">Mon</text>
+      <text x="140" y="384">Tue</text>
+      <text x="220" y="384">Wed</text>
+      <text x="300" y="384">Thu</text>
+      <text x="380" y="384">Fri</text>
+    </g>
+  </g>
+
+  <!-- nodes with tooltips -->
+  <g>
+    <g tabindex="0" role="button" aria-label="Source node">
+      <circle class="node" cx="590" cy="150" r="34"/>
+      <text class="label" x="590" y="155" text-anchor="middle">src</text>
+    </g>
+    <g class="tip">
+      <rect x="520" y="92" width="140" height="26" rx="6" fill="#dfe6ff"/>
+      <text class="tip-text" x="590" y="110" text-anchor="middle">hover or focus me</text>
+    </g>
+
+    <path class="link" d="M590 190 C 590 240, 660 250, 660 300"/>
+    <g tabindex="0" role="button" aria-label="Build node">
+      <circle class="node" cx="660" cy="330" r="34"/>
+      <text class="label" x="660" y="335" text-anchor="middle">build</text>
+    </g>
+  </g>
+
+  <a href="https://docsify.js.org" target="_blank" rel="noopener">
+    <rect class="cta-bg" x="40" y="400" width="200" height="4" fill="none"/>
+    <text class="cta" x="40" y="404">docsify.js.org →</text>
+  </a>
+
+  <!-- Runs only when the lightbox renders this file as <object> (not inline, not <img>). -->
+  <script>
+    document.documentElement.setAttribute('data-svg-script-ran', '1');
+  </script>
+</svg>

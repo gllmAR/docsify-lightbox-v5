@@ -1,0 +1,65 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 900 480" role="img"
+     aria-labelledby="smil-title smil-desc">
+  <title id="smil-title">SMIL animation</title>
+  <desc id="smil-desc">Declarative animation: a dot travels along a path with animateMotion, rings pulse with animate, and a dashed trail flows via CSS.</desc>
+
+  <style>
+    text { font-family: system-ui, -apple-system, "Segoe UI", sans-serif; fill: #dfe6ff; }
+    .bg { fill: #0f1220; }
+    .title { font-size: 24px; font-weight: 600; }
+    .sub { font-size: 13px; fill: #8f9bd0; }
+    .track { fill: none; stroke: #2a3050; stroke-width: 3; }
+    .trail { fill: none; stroke: #4f7fff; stroke-width: 3;
+             stroke-dasharray: 8 10; animation: flow 1.4s linear infinite; }
+    @keyframes flow { to { stroke-dashoffset: -18; } }
+    .ring { fill: none; stroke: #4f7fff; stroke-width: 2; }
+    .node { fill: #1b2140; stroke: #4f7fff; stroke-width: 2; }
+    .label { font-size: 12px; text-anchor: middle; fill: #aab4e0; }
+  </style>
+
+  <rect class="bg" width="900" height="480" rx="14"/>
+
+  <text class="title" x="40" y="56">SMIL animation</text>
+  <text class="sub" x="40" y="80">No JavaScript at all — works in an &lt;img&gt; tag too.</text>
+
+  <path id="route" class="track" d="M 120 340 C 220 120, 420 120, 480 250 S 700 420, 800 240"/>
+  <path class="trail" d="M 120 340 C 220 120, 420 120, 480 250 S 700 420, 800 240"/>
+
+  <g>
+    <circle class="node" cx="120" cy="340" r="26"/>
+    <text class="label" x="120" y="345">src</text>
+    <circle class="node" cx="480" cy="250" r="26"/>
+    <text class="label" x="480" y="255">cdn</text>
+    <circle class="node" cx="800" cy="240" r="26"/>
+    <text class="label" x="800" y="245">edge</text>
+  </g>
+
+  <!-- pulsing rings: <animate> -->
+  <circle class="ring" cx="120" cy="340" r="26">
+    <animate attributeName="r" values="26;44;26" dur="2.4s" repeatCount="indefinite"/>
+    <animate attributeName="opacity" values="0.8;0;0.8" dur="2.4s" repeatCount="indefinite"/>
+  </circle>
+
+  <!-- travelling packet: <animateMotion> + <animate> -->
+  <g>
+    <circle r="9" fill="#ffd166">
+      <animateMotion dur="6s" repeatCount="indefinite" rotate="auto">
+        <mpath href="#route"/>
+      </animateMotion>
+      <animate attributeName="r" values="7;11;7" dur="1.2s" repeatCount="indefinite"/>
+    </circle>
+  </g>
+
+  <!-- rotating gear-ish shape: <animateTransform> -->
+  <g transform="translate(180 180)">
+    <g>
+      <animateTransform attributeName="transform" type="rotate"
+                        values="0;360" dur="8s" repeatCount="indefinite"/>
+      <circle r="22" fill="none" stroke="#3ddc97" stroke-width="3" stroke-dasharray="10 8"/>
+    </g>
+    <text class="label" y="44">rotate</text>
+  </g>
+
+  <text class="sub" x="40" y="440">animateMotion · animate · animateTransform · CSS @keyframes</text>
+</svg>

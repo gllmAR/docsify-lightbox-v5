@@ -1,0 +1,14 @@
+{
+  "name": "docsify-lightbox",
+  "version": "5.1.0",
+  "private": true,
+  "description": "Self-contained lightbox plugin for Docsify with interactive SVG support and per-image opt-out",
+  "type": "module",
+  "scripts": {
+    "test": "node --test test/",
+    "test:e2e": "node test/browser.e2e.mjs"
+  },
+  "devDependencies": {
+    "jsdom": "^24.1.3"
+  }
+}

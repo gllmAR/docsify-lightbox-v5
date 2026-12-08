@@ -1,17 +1,55 @@
 /*
  * docsify-lightbox — optional override stylesheet
  *
- * The JS plugin injects its own default styles automatically.
- * To customise, add your overrides here (or in any stylesheet loaded after the plugin).
+ * The plugin injects its own defaults automatically, scoped to #image-lightbox
+ * and inserted as the FIRST node of <head>. Repeat that scope (or any equal
+ * selector) in your stylesheet and it wins by document order — no !important,
+ * regardless of the order in which files are loaded.
  *
- * The injected <style> has id="docsify-lightbox-style" so you can also
- * remove it entirely with:
+ * Load this file after (or before) the plugin script:
+ *   <link rel="stylesheet" href="./docsify-lightbox.css">
+ *
+ * To remove the defaults entirely and start from scratch:
  *   document.getElementById('docsify-lightbox-style')?.remove();
- * and supply your own complete stylesheet.
  *
- * Example overrides:
- *
- *   .lightbox { background-color: rgba(0, 0, 0, 0.95); }
- *   .lightbox-image { border-radius: 8px; }
- *   .lightbox-controls { bottom: 40px; gap: 30px; }
+ * Useful hooks
+ *   #image-lightbox[data-mode="zoom"]        zoomable image slide
+ *   #image-lightbox[data-mode="interactive"] SVG rendered as <object> / inline <svg>
+ *   .lightbox-image--svg               SVG shown as an <img>
+ *   .lightbox-object                   the interactive <object>
+ *   .lightbox-svg                      host of the inline <svg>
+ *   .lightbox-content.interactive      wrapper in interactive mode
  */
+
+/* --- examples (uncomment to use) ---------------------------------------- */
+
+/*
+#image-lightbox {
+  background-color: rgba(0, 0, 0, 0.95);
+}
+
+#image-lightbox .lightbox-image {
+  border-radius: 8px;
+}
+
+#image-lightbox .lightbox-caption {
+  font-family: ui-monospace, SFMono-Regular, monospace;
+  letter-spacing: 0.02em;
+}
+
+#image-lightbox .lightbox-controls {
+  bottom: 40px;
+  gap: 30px;
+}
+
+#image-lightbox[data-mode="interactive"] .lightbox-controls {
+  bottom: 120px;
+  opacity: 0.85;
+}
+
+#image-lightbox .lightbox-object,
+#image-lightbox .lightbox-svg {
+  width: 100%;
+  height: min(80vh, 900px);
+}
+*/

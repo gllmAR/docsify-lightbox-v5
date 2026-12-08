@@ -1,0 +1,55 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink"
+     viewBox="0 0 900 460" role="img" aria-labelledby="links-title links-desc">
+  <title id="links-title">Clickable nodes</title>
+  <desc id="links-desc">Each node is an SVG anchor. Links open in a new tab because the file is rendered inside an object element.</desc>
+
+  <style>
+    text { font-family: system-ui, -apple-system, "Segoe UI", sans-serif; fill: #dfe6ff; }
+    .bg { fill: #0f1220; }
+    .title { font-size: 24px; font-weight: 600; }
+    .sub { font-size: 13px; fill: #8f9bd0; }
+    a { cursor: pointer; }
+    a:focus { outline: none; }
+    .node { fill: #171c33; stroke: #3a4470; stroke-width: 2; transition: fill .2s, stroke .2s; }
+    a:hover .node { fill: #1f2b56; stroke: #4f7fff; }
+    a:focus .node { stroke: #ffd166; stroke-width: 3; }
+    .label { font-size: 13px; text-anchor: middle; }
+    .hint { font-size: 11px; text-anchor: middle; fill: #8f9bd0; }
+    .wire { stroke: #2a3050; stroke-width: 2; stroke-dasharray: 5 5; }
+    .arrow { fill: #8f9bd0; }
+  </style>
+
+  <rect class="bg" width="900" height="460" rx="14"/>
+  <text class="title" x="40" y="56">Clickable nodes</text>
+  <text class="sub" x="40" y="80">Every box is an &lt;a&gt; — hover, focus with Tab, click to open in a new tab.</text>
+
+  <path class="wire" d="M 230 230 H 330 M 530 230 H 630"/>
+
+  <a href="https://docsify.js.org" target="_blank" rel="noopener" aria-label="Open the Docsify documentation">
+    <g>
+      <rect class="node" x="60" y="180" width="170" height="100" rx="12"/>
+      <text class="label" x="145" y="222">Docsify docs</text>
+      <text class="hint" x="145" y="246">docsify.js.org</text>
+    </g>
+  </a>
+
+  <a href="https://developer.mozilla.org/docs/Web/SVG" target="_blank" rel="noopener" aria-label="Open MDN SVG documentation">
+    <g>
+      <rect class="node" x="330" y="180" width="200" height="100" rx="12"/>
+      <text class="label" x="430" y="222">MDN: SVG</text>
+      <text class="hint" x="430" y="246">developer.mozilla.org</text>
+    </g>
+  </a>
+
+  <a href="https://www.w3.org/TR/SVG2/" target="_blank" rel="noopener" aria-label="Open the SVG 2 specification">
+    <g>
+      <rect class="node" x="630" y="180" width="210" height="100" rx="12"/>
+      <text class="label" x="735" y="222">SVG 2 spec</text>
+      <text class="hint" x="735" y="246">w3.org/TR/SVG2</text>
+    </g>
+  </a>
+
+  <text class="sub" x="40" y="360">target="_blank" is required in &lt;object&gt; mode: without it the link would load inside the object frame.</text>
+  <text class="sub" x="40" y="384">In "inline" mode the same anchors navigate the Docsify page instead.</text>
+</svg>

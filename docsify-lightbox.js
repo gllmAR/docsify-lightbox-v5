@@ -1,12 +1,63 @@
-(function() {
-  // Default styles — injected once, overridable by any user stylesheet loaded after
-  const LIGHTBOX_CSS = `
-.lightbox {
+/*!
+ * docsify-lightbox v5.1.0
+ * Self-contained lightbox plugin for Docsify (v4 / v5).
+ *
+ * - zoom / pan: wheel, click-drag, pinch, double-tap, swipe navigation
+ * - interactive SVG support: rendered as <object> (full JS + links) or inline
+ * - per-image opt-out and per-image opt-in
+ *
+ * Default styles live in <style id="docsify-lightbox-style">, injected as the
+ * FIRST node of <head>: ordinary class specificity keeps theme/UA element rules
+ * (button {}, a {}) out of the dialog, while any user stylesheet placed after it
+ * in document order overrides a default without !important. Remove the block to
+ * start from scratch.
+ *
+ * Config:   window.$docsify.lightbox = { ... }   (see README)
+ * API:      window.docsifyLightbox.open(srcOrIndex) / .close() / .refresh()
+ */
+(function () {
+  'use strict';
+
+  /* ------------------------------------------------------------------ consts */
+
+  var SVG_MIME = 'image/svg+xml';
+  var EPS = 0.01;
+  var MODE_ZOOM = 'zoom';
+  var MODE_INTERACTIVE = 'interactive';
+  var OFF_VALUES = ['off', 'none', 'false', 'no', 'disable', 'disabled'];
+
+  var DEFAULTS = {
+    selector: '.markdown-section img',
+    // How to render an interactive SVG: 'object' (scripts, links, SMIL - fully
+    // isolated) or 'inline' (CSS animations + links, inherits page styles).
+    svgMode: 'object',
+    // Treat every SVG as interactive (per-image opt-in otherwise).
+    autoInteractive: false,
+    maxScale: 4,
+    doubleTapScale: 2.5,
+    swipeThreshold: 50,
+    swipeVelocity: 0.35, // px per ms that also counts as a swipe
+    hideDelay: 1800,
+    loop: true,
+    preloadTimeout: 10000,
+    labels: {
+      dialog: 'Image viewer',
+      prev: 'Previous image',
+      next: 'Next image',
+      close: 'Close lightbox',
+      download: 'Download image'
+    }
+  };
+
+  /* -------------------------------------------------------------------- css */
+
+  // Defaults are scoped to #image-lightbox so higher-specificity theme rules
+  // (docsify v5 ships `button[type]{...}` and `a:not(.button){...}`) cannot leak
+  // into the dialog. The <style> is injected as the FIRST node of <head>, so a
+  // user stylesheet with the same selector wins purely by document order.
+  var LIGHTBOX_CSS = `#image-lightbox {
   position: fixed;
-  top: 0;
-  left: 0;
-  width: 100%;
-  height: 100%;
+  inset: 0;
   background-color: rgba(0, 0, 0, 0.9);
   display: flex;
   flex-direction: column;
@@ -14,18 +65,21 @@
   justify-content: center;
   z-index: 1000;
   opacity: 0;
-  visibility: hidden;
-  transition: opacity 0.3s ease, visibility 0.3s ease;
+  pointer-events: none;
+  transition: opacity 0.3s ease;
   backdrop-filter: blur(5px);
   -webkit-backdrop-filter: blur(5px);
+  overscroll-behavior: contain;
 }
-
-.lightbox.active {
+#image-lightbox.active {
   opacity: 1;
-  visibility: visible;
+  pointer-events: auto;
 }
-
-.lightbox-content {
+/* Browsers without inert support would leave the closed dialog tabbable. */
+#image-lightbox.no-inert:not(.active) {
+  visibility: hidden;
+}
+#image-lightbox .lightbox-content {
   position: relative;
   max-width: 92%;
   max-height: 80%;
@@ -34,8 +88,7 @@
   align-items: center;
   transition: transform 0.3s ease;
 }
-
-.lightbox-image {
+#image-lightbox .lightbox-image {
   max-width: 100%;
   max-height: 75vh;
   object-fit: contain;
@@ -49,21 +102,44 @@
   backface-visibility: hidden;
   -webkit-backface-visibility: hidden;
 }
-
-.lightbox-image[src$=".svg"] {
+#image-lightbox .lightbox-image[hidden] {
+  display: none;
+}
+#image-lightbox .lightbox-image--svg {
   width: 80vw;
   height: auto;
 }
-
-.lightbox-image.zoomed {
+#image-lightbox .lightbox-image.zoomed {
   cursor: grab;
 }
-
-.lightbox-image.zoomed:active {
+#image-lightbox .lightbox-image.zoomed:active, #image-lightbox .lightbox-image.panning {
   cursor: grabbing;
 }
-
-.lightbox-caption {
+#image-lightbox .lightbox-content.interactive {
+  width: 92%;
+  max-width: 92%;
+  max-height: 82%;
+}
+#image-lightbox .lightbox-object {
+  display: block;
+  width: 100%;
+  height: min(72vh, 820px);
+  border: 0;
+  background: transparent;
+}
+#image-lightbox .lightbox-svg {
+  display: block;
+  width: 100%;
+  max-height: 75vh;
+  min-height: 0;
+}
+#image-lightbox .lightbox-svg > svg {
+  display: block;
+  width: 100%;
+  height: auto;
+  max-height: 75vh;
+}
+#image-lightbox .lightbox-caption {
   color: white;
   padding: 12px 16px;
   text-align: center;
@@ -79,8 +155,10 @@
   backdrop-filter: blur(5px);
   -webkit-backdrop-filter: blur(5px);
 }
-
-.lightbox-controls {
+#image-lightbox .lightbox-caption:empty {
+  display: none;
+}
+#image-lightbox .lightbox-controls {
   position: fixed;
   bottom: 30px;
   left: 0;
@@ -91,17 +169,19 @@
   z-index: 1001;
   transition: opacity 0.3s ease;
 }
-
-.lightbox-close,
-.lightbox-prev,
-.lightbox-next,
-.lightbox-download {
+#image-lightbox .lightbox-close, #image-lightbox .lightbox-prev, #image-lightbox .lightbox-next, #image-lightbox .lightbox-download {
   background: rgba(255, 255, 255, 0.15);
   color: white;
   border: none;
+  padding: 0;
+  margin: 0;
+  outline: none;
+  box-shadow: none;
   width: 44px;
+  min-width: 0;
   height: 44px;
   font-size: 24px;
+  line-height: 1;
   display: flex;
   align-items: center;
   justify-content: center;
@@ -110,25 +190,27 @@
   border-radius: 50%;
   backdrop-filter: blur(5px);
   -webkit-backdrop-filter: blur(5px);
+  text-decoration: none;
 }
-
-.lightbox-close:hover,
-.lightbox-prev:hover,
-.lightbox-next:hover,
-.lightbox-download:hover {
+#image-lightbox .lightbox-close:hover, #image-lightbox .lightbox-prev:hover, #image-lightbox .lightbox-next:hover, #image-lightbox .lightbox-download:hover {
   background-color: rgba(255, 255, 255, 0.25);
   transform: scale(1.05);
 }
-
-.lightbox-close {
-  font-size: 24px;
+#image-lightbox .lightbox-close:focus-visible, #image-lightbox .lightbox-prev:focus-visible, #image-lightbox .lightbox-next:focus-visible, #image-lightbox .lightbox-download:focus-visible {
+  outline: 2px solid #fff;
+  outline-offset: 3px;
 }
-
-.fade-out {
+#image-lightbox .lightbox-close:disabled, #image-lightbox .lightbox-prev:disabled, #image-lightbox .lightbox-next:disabled {
+  opacity: 0.35;
+  cursor: default;
+}
+#image-lightbox .lightbox-prev[hidden], #image-lightbox .lightbox-next[hidden], #image-lightbox .lightbox-download[hidden] {
+  display: none;
+}
+#image-lightbox .fade-out {
   opacity: 0;
 }
-
-.lightbox-loading {
+#image-lightbox .lightbox-loading {
   position: absolute;
   top: 50%;
   left: 50%;
@@ -140,841 +222,1012 @@
   border-top-color: white;
   animation: spin 1s ease-in-out infinite;
   display: none;
+  pointer-events: none;
 }
-
-.lightbox.loading .lightbox-loading {
+#image-lightbox.loading .lightbox-loading {
   display: block;
 }
-
 @keyframes spin {
-  to { transform: translate(-50%, -50%) rotate(360deg); }
+to { transform: translate(-50%, -50%) rotate(360deg); }
 }
-
-.lightbox-fade {
+#image-lightbox .lightbox-fade {
   opacity: 0;
   transition: opacity 0.25s ease;
 }
-
-.lightbox-fade-in {
+#image-lightbox .lightbox-fade-in {
   opacity: 1;
 }
-
+.lightbox-thumb {
+  cursor: zoom-in;
+}
 @media (max-width: 768px) {
-  .lightbox-controls {
+  #image-lightbox .lightbox-controls {
     bottom: 20px;
   }
-
-  .lightbox-close,
-  .lightbox-prev,
-  .lightbox-next,
-  .lightbox-download {
+  #image-lightbox .lightbox-close,
+  #image-lightbox .lightbox-prev,
+  #image-lightbox .lightbox-next,
+  #image-lightbox .lightbox-download {
     width: 40px;
     height: 40px;
   }
-
-  .lightbox-caption {
+  #image-lightbox .lightbox-caption {
     font-size: 14px;
     padding: 8px 12px;
     margin-bottom: 10px;
   }
 }
+@media (prefers-reduced-motion: reduce) {
+  #image-lightbox,
+  #image-lightbox .lightbox-image,
+  #image-lightbox .lightbox-caption,
+  #image-lightbox .lightbox-controls,
+  #image-lightbox .lightbox-content {
+    transition-duration: 0.01ms !important;
+    transition-delay: 0s !important;
+  }
+  #image-lightbox .lightbox-loading {
+    animation-duration: 3s;
+  }
+}
 `;
 
-  // Inject default CSS once (id allows users to remove/replace it if needed)
-  function injectStyles() {
-    if (document.getElementById('docsify-lightbox-style')) return;
-    const style = document.createElement('style');
-    style.id = 'docsify-lightbox-style';
-    style.textContent = LIGHTBOX_CSS;
-    document.head.appendChild(style);
+  /* ----------------------------------------------------------------- helpers */
+
+  function isSvgUrl(url) {
+    if (!url) return false;
+    var clean = String(url).split('#')[0].split('?')[0].toLowerCase();
+    return clean.slice(-4) === '.svg' || /^data:image\/svg\+xml/.test(String(url).toLowerCase());
   }
 
-  const lightboxPlugin = (hook, vm) => {
-    // Variables needed for navigation
-    let currentLightboxImage = null;
-    
-    // Add lightbox HTML and CSS to the document
-    hook.mounted(() => {
-      injectStyles();
+  function distance(a, b) {
+    var dx = a.x - b.x;
+    var dy = a.y - b.y;
+    return Math.sqrt(dx * dx + dy * dy) || 0.0001;
+  }
 
-      const lightbox = document.createElement('div');
-      lightbox.id = 'image-lightbox';
-      lightbox.className = 'lightbox';
-      lightbox.innerHTML = `
-        <div class="lightbox-caption"></div>
-        <div class="lightbox-content">
-          <div class="lightbox-loading"></div>
-          <img src="" alt="" class="lightbox-image">
-        </div>
-        <div class="lightbox-controls">
-          <button class="lightbox-prev" aria-label="Previous image">&lsaquo;</button>
-          <button class="lightbox-close" aria-label="Close lightbox">&times;</button>
-          <a class="lightbox-download" aria-label="Download image" download>
-            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-              <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"></path>
-              <polyline points="7 10 12 15 17 10"></polyline>
-              <line x1="12" y1="15" x2="12" y2="3"></line>
-            </svg>
-          </a>
-          <button class="lightbox-next" aria-label="Next image">&rsaquo;</button>
-        </div>
-      `;
-      document.body.appendChild(lightbox);
+  function midpoint(a, b) {
+    return { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 };
+  }
 
-      let inactivityTimer;
-      
-      // Function to show UI controls
-      function showControls() {
-        clearTimeout(inactivityTimer);
-        const controls = document.querySelector('.lightbox-controls');
-        const caption = document.querySelector('.lightbox-caption');
-        
-        controls.classList.remove('fade-out');
-        caption.classList.remove('fade-out');
-        
-        // Set timer to hide controls after 2 seconds of inactivity
-        inactivityTimer = setTimeout(() => {
-          if (lightbox.classList.contains('active')) {
-            controls.classList.add('fade-out');
-            caption.classList.add('fade-out');
-          }
-        }, 2000);
+  function clamp(value, min, max) {
+    return Math.min(max, Math.max(min, value));
+  }
+
+  function touchPoint(touch) {
+    return { x: touch.clientX, y: touch.clientY };
+  }
+
+  function isTypingTarget(el) {
+    if (!el || el.nodeType !== 1) return false;
+    if (el.isContentEditable) return true;
+    return /^(input|textarea|select)$/i.test(el.tagName);
+  }
+
+  function basename(url) {
+    try {
+      var clean = String(url).split('#')[0].split('?')[0];
+      if (/^data:/i.test(clean)) return '';
+      var name = clean.split('/').pop();
+      return name ? decodeURIComponent(name) : '';
+    } catch (e) {
+      return '';
+    }
+  }
+
+  function injectStyles() {
+    if (document.getElementById('docsify-lightbox-style')) return;
+    var style = document.createElement('style');
+    style.id = 'docsify-lightbox-style';
+    style.textContent = LIGHTBOX_CSS;
+    // Insert FIRST so every user stylesheet (already in <head> or added later)
+    // comes after it in document order and therefore wins at equal specificity.
+    document.head.insertBefore(style, document.head.firstChild);
+  }
+
+  /* ------------------------------------------------------------------ plugin */
+
+  var lightboxPlugin = function (hook, vm) {
+    var cfg = null;
+    var els = {};
+    var items = [];
+    var current = null;
+    var mode = MODE_ZOOM;
+    var inited = false;
+
+    // transform state (single source of truth, in CSS px)
+    var scale = 1;
+    var tx = 0;
+    var ty = 0;
+
+    // timers / tokens
+    var hideTimer = null;
+    var navTimer = null;
+    var navToken = 0;
+    var svgToken = 0;
+    var zoomIdleTimer = null;
+
+    var prevOverflow = '';
+    var lastFocus = null;
+
+    // gesture state
+    var g = {
+      mode: 'idle', // idle | pan | pinch
+      startX: 0,
+      startY: 0,
+      startTime: 0,
+      lastX: 0,
+      lastY: 0,
+      pinchStartDist: 0,
+      pinchStartScale: 1,
+      mousePan: false,
+      suppressClick: false,
+      lastTapTime: 0,
+      lastTapX: 0,
+      lastTapY: 0,
+      raf: null
+    };
+
+    /* ------------------------------------------------------------- config */
+
+    function readConfig() {
+      var user = (window.$docsify && window.$docsify.lightbox) || {};
+      var config = {};
+      var key;
+      for (key in DEFAULTS) {
+        if (Object.prototype.hasOwnProperty.call(DEFAULTS, key)) config[key] = DEFAULTS[key];
       }
-      
-      // Show controls on mouse movement or touch
-      lightbox.addEventListener('mousemove', showControls);
-      lightbox.addEventListener('touchstart', showControls);
-      
-      // Add event listener to close lightbox
-      document.querySelector('.lightbox-close').addEventListener('click', () => {
-        closeLightbox();
-      });
-      
-      // Close on clicking outside the image
-      lightbox.addEventListener('click', (e) => {
-        if (e.target === lightbox) {
-          closeLightbox();
+      for (key in user) {
+        if (!Object.prototype.hasOwnProperty.call(user, key)) continue;
+        if (key === 'labels') {
+          config.labels = {};
+          for (var label in DEFAULTS.labels) {
+            if (Object.prototype.hasOwnProperty.call(DEFAULTS.labels, label)) {
+              config.labels[label] = DEFAULTS.labels[label];
+            }
+          }
+          for (label in user.labels || {}) {
+            if (Object.prototype.hasOwnProperty.call(user.labels, label)) {
+              config.labels[label] = user.labels[label];
+            }
+          }
+        } else {
+          config[key] = user[key];
         }
-      });
-
-      // Add keyboard navigation
-      document.addEventListener('keydown', (e) => {
-        if (!lightbox.classList.contains('active')) return;
-        
-        if (e.key === 'Escape') {
-          closeLightbox();
-        } else if (e.key === 'ArrowLeft') {
-          navigateImages('prev');
-        } else if (e.key === 'ArrowRight') {
-          navigateImages('next');
-        }
-      });
-
-      // Improve touch gesture handling for mobile
-      let touchStartX = 0;
-      let touchStartY = 0;
-      let touchEndX = 0;
-      let touchEndY = 0;
-      let initialPinchDistance = 0;
-      let initialPinchCenter = { x: 0, y: 0 };
-      let imageScale = 1;
-      let imageTranslateX = 0;
-      let imageTranslateY = 0;
-      let isDragging = false;
-      let lastTouchX = 0;
-      let lastTouchY = 0;
-      let isZooming = false;
-      let zoomDebounceTimer = null;
-      let previousScale = 1;
-      let startScale = 1;
-      let lastPinchCenter = { x: 0, y: 0 };
-      let rafId = null;
-      
-      // Calculate center point between two touches
-      function getTouchCenter(touches) {
-        return {
-          x: (touches[0].clientX + touches[1].clientX) / 2,
-          y: (touches[0].clientY + touches[1].clientY) / 2
-        };
       }
-      
-      // Handle touch start
-      lightbox.addEventListener('touchstart', (e) => {
-        if (e.touches.length === 1) {
-          // Single touch - potential swipe or drag
-          touchStartX = e.touches[0].screenX;
-          touchStartY = e.touches[0].screenY;
-          lastTouchX = touchStartX;
-          lastTouchY = touchStartY;
-          
-          // Check if we're on the image (for dragging when zoomed)
-          const touch = e.touches[0];
-          const lightboxImg = document.querySelector('.lightbox-image');
-          const imgRect = lightboxImg.getBoundingClientRect();
-          
-          if (touch.clientX >= imgRect.left && touch.clientX <= imgRect.right &&
-              touch.clientY >= imgRect.top && touch.clientY <= imgRect.bottom &&
-              imageScale > 1) {
-            isDragging = true;
-            
-            // Remove transition for dragging to make it instant
-            lightboxImg.style.transition = 'none';
-          }
-        } else if (e.touches.length === 2) {
-          // Pinch gesture (two touches)
-          e.preventDefault();
-          
-          // Cancel any running animation
-          if (rafId) {
-            cancelAnimationFrame(rafId);
-            rafId = null;
-          }
-          
-          const lightboxImg = document.querySelector('.lightbox-image');
-          const imgRect = lightboxImg.getBoundingClientRect();
-          
-          initialPinchDistance = getPinchDistance(e.touches);
-          initialPinchCenter = getTouchCenter(e.touches);
-          lastPinchCenter = initialPinchCenter;
-          
-          // Calculate pinch center relative to image
-          const relativeX = (initialPinchCenter.x - imgRect.left) / imgRect.width;
-          const relativeY = (initialPinchCenter.y - imgRect.top) / imgRect.height;
-          
-          // Store these for pinch center adjustment
-          lightboxImg.dataset.pinchCenterX = relativeX;
-          lightboxImg.dataset.pinchCenterY = relativeY;
-          
-          isDragging = false;
-          isZooming = true;
-          startScale = imageScale;
-          previousScale = imageScale;
-          
-          // Remove transition for zooming to make it snappier
-          lightboxImg.style.transition = 'none';
+      return config;
+    }
+
+    /* ---------------------------------------------------------------- dom */
+
+    function buildDom() {
+      var root = document.createElement('div');
+      root.id = 'image-lightbox';
+      root.className = 'lightbox';
+      root.setAttribute('role', 'dialog');
+      root.setAttribute('aria-modal', 'true');
+      root.setAttribute('aria-hidden', 'true');
+      root.setAttribute('inert', '');
+      root.innerHTML =
+        '<div class="lightbox-caption" aria-live="polite"></div>' +
+        '<div class="lightbox-content">' +
+          '<div class="lightbox-loading" aria-hidden="true"></div>' +
+          '<img src="" alt="" class="lightbox-image" hidden>' +
+          '<div class="lightbox-svg"></div>' +
+        '</div>' +
+        '<div class="lightbox-controls">' +
+          '<button type="button" class="lightbox-prev" aria-label="' + cfg.labels.prev + '">&lsaquo;</button>' +
+          '<button type="button" class="lightbox-close" aria-label="' + cfg.labels.close + '">&times;</button>' +
+          '<a class="lightbox-download" aria-label="' + cfg.labels.download + '" download hidden>' +
+            '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" ' +
+              'stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false">' +
+              '<path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"></path>' +
+              '<polyline points="7 10 12 15 17 10"></polyline>' +
+              '<line x1="12" y1="15" x2="12" y2="3"></line>' +
+            '</svg>' +
+          '</a>' +
+          '<button type="button" class="lightbox-next" aria-label="' + cfg.labels.next + '">&rsaquo;</button>' +
+        '</div>';
+      document.body.appendChild(root);
+
+      els.root = root;
+      els.content = root.querySelector('.lightbox-content');
+      els.img = root.querySelector('.lightbox-image');
+      els.svgHost = root.querySelector('.lightbox-svg');
+      els.caption = root.querySelector('.lightbox-caption');
+      els.controls = root.querySelector('.lightbox-controls');
+      els.close = root.querySelector('.lightbox-close');
+      els.prev = root.querySelector('.lightbox-prev');
+      els.next = root.querySelector('.lightbox-next');
+      els.download = root.querySelector('.lightbox-download');
+    }
+
+    function isActive() {
+      return !!(els.root && els.root.classList.contains('active'));
+    }
+
+    /* --------------------------------------------------------- transform */
+
+    function applyTransform(animate) {
+      if (!els.img || mode !== MODE_ZOOM) return;
+      els.img.style.transition = animate ? '' : 'none';
+      els.img.style.transform =
+        'translate3d(' + tx + 'px, ' + ty + 'px, 0) scale(' + scale + ')';
+      els.img.classList.toggle('zoomed', scale > 1 + EPS);
+    }
+
+    function clampScale(value) {
+      return clamp(value, 1, cfg.maxScale);
+    }
+
+    // NOTE: layout box of the <img> is used (offset*), never the transformed
+    // rect, so panning limits stay stable while zooming.
+    function clampTranslate() {
+      if (scale <= 1 + EPS) {
+        tx = 0;
+        ty = 0;
+        return;
+      }
+      var maxX = (scale - 1) * els.img.offsetWidth / 2;
+      var maxY = (scale - 1) * els.img.offsetHeight / 2;
+      tx = clamp(tx, -maxX, maxX);
+      ty = clamp(ty, -maxY, maxY);
+    }
+
+    /**
+     * Zoom keeping the content point under (px, py) stationary.
+     *
+     * transform is `translate(t) scale(s)` around the element centre C, so a
+     * screen point p maps to base-space v = (p - C - t) / s and must satisfy
+     * p = C + t' + s' * v  =>  t' = p - C - s' * v.
+     */
+    function zoomAt(px, py, nextScale, animate) {
+      if (!els.img || mode !== MODE_ZOOM) return;
+      var rect = els.img.getBoundingClientRect();
+      var centerX = rect.left + rect.width / 2 - tx;
+      var centerY = rect.top + rect.height / 2 - ty;
+      var vx = (px - centerX - tx) / scale;
+      var vy = (py - centerY - ty) / scale;
+
+      scale = clampScale(nextScale);
+      if (scale <= 1 + EPS) {
+        scale = 1;
+        tx = 0;
+        ty = 0;
+      } else {
+        tx = px - centerX - scale * vx;
+        ty = py - centerY - scale * vy;
+        clampTranslate();
+      }
+      applyTransform(animate !== false);
+    }
+
+    function resetZoom(animate) {
+      scale = 1;
+      tx = 0;
+      ty = 0;
+      if (!els.img) return;
+      els.img.classList.remove('zoomed', 'panning');
+      if (animate) {
+        els.img.style.transition = '';
+        els.img.style.transform = 'translate3d(0, 0, 0) scale(1)';
+        return;
+      }
+      // Jump without animating, then restore the stylesheet transition so the
+      // opacity fade-in still animates.
+      els.img.style.transition = 'none';
+      els.img.style.transform = 'translate3d(0, 0, 0) scale(1)';
+      window.requestAnimationFrame(function () {
+        if (scale === 1 && !g.mousePan) els.img.style.transition = '';
+      });
+    }
+
+    function isInsideImage(point) {
+      if (!els.img || els.img.hidden) return false;
+      var rect = els.img.getBoundingClientRect();
+      return point.x >= rect.left && point.x <= rect.right &&
+        point.y >= rect.top && point.y <= rect.bottom;
+    }
+
+    /* ------------------------------------------------------------ controls */
+
+    function showControls() {
+      clearTimeout(hideTimer);
+      if (!els.controls) return;
+      els.controls.classList.remove('fade-out');
+      els.caption.classList.remove('fade-out');
+      hideTimer = setTimeout(function () {
+        if (!isActive()) return;
+        els.controls.classList.add('fade-out');
+        els.caption.classList.add('fade-out');
+      }, cfg.hideDelay);
+    }
+
+    function toggleNav(show) {
+      var hidden = !show;
+      els.prev.hidden = hidden;
+      els.next.hidden = hidden;
+      els.prev.disabled = hidden;
+      els.next.disabled = hidden;
+    }
+
+    /* -------------------------------------------------------- items / mode */
+
+    function resolveItem(img, position) {
+      var raw = (img.getAttribute('data-lightbox') || '').trim().toLowerCase();
+      var explicit = raw !== '';
+
+      // --- opt out (per image) ---
+      if (img.hasAttribute('data-no-lightbox') ||
+          img.classList.contains('no-lightbox') ||
+          OFF_VALUES.indexOf(raw) !== -1) {
+        return null;
+      }
+
+      // Images wrapped in a link keep their native behaviour unless opted in.
+      if (!explicit && img.closest('a')) return null;
+
+      var src = img.currentSrc || img.src || img.getAttribute('src');
+      if (!src) return null;
+
+      var svg = isSvgUrl(src);
+      var itemMode = MODE_ZOOM;
+      var render = cfg.svgMode;
+
+      // Interactive rendering only makes sense for SVG; anything else silently
+      // falls back to the normal zoomable image instead of disappearing.
+      if (explicit && raw === 'inline' && svg) {
+        itemMode = MODE_INTERACTIVE;
+        render = 'inline';
+      } else if (explicit && svg &&
+          (raw === 'interactive' || raw === 'object' || raw === 'iframe' || raw === 'svg')) {
+        itemMode = MODE_INTERACTIVE;
+      } else if (!explicit && svg && cfg.autoInteractive) {
+        itemMode = MODE_INTERACTIVE;
+      }
+
+      return {
+        el: img,
+        index: position,
+        src: src,
+        alt: img.getAttribute('alt') || '',
+        mode: itemMode,
+        render: render
+      };
+    }
+
+    function refreshItems() {
+      var nodes;
+      try {
+        nodes = Array.prototype.slice.call(document.querySelectorAll(cfg.selector));
+      } catch (e) {
+        nodes = [];
+      }
+      items = [];
+      for (var i = 0; i < nodes.length; i++) {
+        var item = resolveItem(nodes[i], items.length);
+        if (item) items.push(item);
+      }
+      return items;
+    }
+
+    /* --------------------------------------------------------------- show */
+
+    function teardownSvg() {
+      svgToken++;
+      if (els.svgHost) {
+        if (typeof els.svgHost.replaceChildren === 'function') {
+          els.svgHost.replaceChildren();
+        } else {
+          els.svgHost.innerHTML = '';
         }
-        
-        // Show controls on touch
-        showControls();
-      }, {passive: false});
-      
-      // Handle touch move
-      lightbox.addEventListener('touchmove', (e) => {
-        if (e.touches.length === 2) {
-          // Handle pinch zoom with improved native feel
-          e.preventDefault();
-          
-          // Use requestAnimationFrame for smoother performance
-          if (rafId) {
-            cancelAnimationFrame(rafId);
-          }
-          
-          rafId = requestAnimationFrame(() => {
-            const lightboxImg = document.querySelector('.lightbox-image');
-            const imgRect = lightboxImg.getBoundingClientRect();
-            
-            // Get current distance and center
-            const currentDistance = getPinchDistance(e.touches);
-            const currentCenter = getTouchCenter(e.touches);
-            
-            // Calculate pinch ratio with slight elasticity at extremes
-            let pinchRatio = currentDistance / initialPinchDistance;
-            
-            // Apply elasticity when approaching limits
-            const targetScale = startScale * pinchRatio;
-            if (targetScale < 1) {
-              pinchRatio = 1 / startScale + (pinchRatio - 1 / startScale) * 0.3;
-            } else if (targetScale > 4) {
-              pinchRatio = 4 / startScale - (4 / startScale - pinchRatio) * 0.3;
-            }
-            
-            // Calculate new scale with rubber-banding at limits
-            const newScale = Math.max(0.8, Math.min(4.5, startScale * pinchRatio));
-            
-            // Get the pinch center relative to image
-            const relativeX = parseFloat(lightboxImg.dataset.pinchCenterX) || 0.5;
-            const relativeY = parseFloat(lightboxImg.dataset.pinchCenterY) || 0.5;
-            
-            // Calculate how the image dimensions changed
-            const scaleChange = newScale / imageScale;
-            const oldWidth = imgRect.width;
-            const oldHeight = imgRect.height;
-            const newWidth = oldWidth * scaleChange;
-            const newHeight = oldHeight * scaleChange;
-            
-            // Adjust translation based on pinch center movement
-            const centerDeltaX = currentCenter.x - lastPinchCenter.x;
-            const centerDeltaY = currentCenter.y - lastPinchCenter.y;
-            
-            // Update translation to keep pinch center stable
-            imageTranslateX += centerDeltaX;
-            imageTranslateY += centerDeltaY;
-            
-            // Additional adjustment for scale change around pinch center
-            imageTranslateX -= (newWidth - oldWidth) * (relativeX - 0.5);
-            imageTranslateY -= (newHeight - oldHeight) * (relativeY - 0.5);
-            
-            // Apply scale and translation with constraint
-            if (newScale >= 1) {
-              // Apply constraints only when zoomed in
-              const maxTranslateX = (newScale - 1) * lightboxImg.width / 2;
-              const maxTranslateY = (newScale - 1) * lightboxImg.height / 2;
-              
-              // More forgiving constraints with elasticity
-              if (Math.abs(imageTranslateX) > maxTranslateX) {
-                imageTranslateX = Math.sign(imageTranslateX) * (maxTranslateX + (Math.abs(imageTranslateX) - maxTranslateX) * 0.3);
-              }
-              
-              if (Math.abs(imageTranslateY) > maxTranslateY) {
-                imageTranslateY = Math.sign(imageTranslateY) * (maxTranslateY + (Math.abs(imageTranslateY) - maxTranslateY) * 0.3);
-              }
-            } else {
-              // When zoomed out less than 1, center the image
-              imageTranslateX *= 0.8;
-              imageTranslateY *= 0.8;
-            }
-            
-            // Apply transform with hardware acceleration
-            lightboxImg.style.transform = `translate3d(${imageTranslateX}px, ${imageTranslateY}px, 0) scale(${newScale})`;
-            imageScale = newScale;
-            
-            // Store values for next frame
-            lastPinchCenter = currentCenter;
-            
-            rafId = null;
+      }
+      if (els.content) els.content.classList.remove('interactive');
+    }
+
+    function downloadName(item) {
+      var name = basename(item.src);
+      if (name && name.indexOf('.') > -1) return name;
+      var fallback = String(item.alt || 'image').replace(/[\\/:*?"<>|]+/g, '-').trim();
+      return fallback || 'image';
+    }
+
+    function show(item) {
+      var previous = current;
+      current = item;
+      mode = item.mode;
+
+      els.root.dataset.mode = mode;
+      els.caption.textContent = item.alt || '';
+      els.root.setAttribute('aria-label', item.alt || cfg.labels.dialog);
+
+      if (els.download) {
+        els.download.href = item.src;
+        els.download.setAttribute('download', downloadName(item));
+        els.download.hidden = false;
+      }
+
+      toggleNav(items.length > 1);
+      teardownSvg();
+
+      if (mode === MODE_INTERACTIVE) {
+        els.img.hidden = true;
+        els.img.removeAttribute('src');
+        els.img.classList.remove('lightbox-fade', 'lightbox-fade-in', 'zoomable');
+        els.content.classList.add('interactive');
+        if (item.render === 'inline') renderInline(item);
+        else renderObject(item);
+      } else {
+        els.img.hidden = false;
+        els.img.alt = item.alt || '';
+        els.img.classList.toggle('lightbox-image--svg', isSvgUrl(item.src));
+        els.content.classList.remove('interactive');
+        els.img.src = item.src;
+        resetZoom(false);
+        els.img.classList.remove('lightbox-fade', 'lightbox-fade-in');
+        if (previous !== item) {
+          // fade in on the next frame, only if this item is still current
+          window.requestAnimationFrame(function () {
+            if (current === item) els.img.classList.add('lightbox-fade-in');
           });
-        } else if (e.touches.length === 1 && isDragging && imageScale > 1) {
-          // Handle dragging the zoomed image
-          e.preventDefault();
-          
-          const touch = e.touches[0];
-          const deltaX = touch.screenX - lastTouchX;
-          const deltaY = touch.screenY - lastTouchY;
-          
-          imageTranslateX += deltaX;
-          imageTranslateY += deltaY;
-          
-          // Apply constraints to prevent dragging too far
-          const lightboxImg = document.querySelector('.lightbox-image');
-          const maxTranslateX = (imageScale - 1) * lightboxImg.width / 2;
-          const maxTranslateY = (imageScale - 1) * lightboxImg.height / 2;
-          
-          imageTranslateX = Math.min(maxTranslateX, Math.max(-maxTranslateX, imageTranslateX));
-          imageTranslateY = Math.min(maxTranslateY, Math.max(-maxTranslateY, imageTranslateY));
-          
-          lightboxImg.style.transform = `translate(${imageTranslateX}px, ${imageTranslateY}px) scale(${imageScale})`;
-          
-          lastTouchX = touch.screenX;
-          lastTouchY = touch.screenY;
-        }
-      }, {passive: false});
-      
-      // Handle touch end with momentum effect
-      lightbox.addEventListener('touchend', (e) => {
-        // Cancel any running animation
-        if (rafId) {
-          cancelAnimationFrame(rafId);
-          rafId = null;
-        }
-        
-        // Restore transition for smoother end of gesture
-        const lightboxImg = document.querySelector('.lightbox-image');
-        lightboxImg.style.transition = 'transform 0.3s cubic-bezier(0.23, 1, 0.32, 1)';
-        
-        touchEndX = e.changedTouches[0].screenX;
-        touchEndY = e.changedTouches[0].screenY;
-        
-        // Elastic snapback if we're outside allowed scale range
-        if (imageScale < 1) {
-          // Animate back to scale 1 with a nice elastic feel
-          imageScale = 1;
-          imageTranslateX = 0;
-          imageTranslateY = 0;
-          lightboxImg.style.transform = `translate3d(0, 0, 0) scale(1)`;
-        } else if (imageScale > 4) {
-          // Animate back to max scale
-          imageScale = 4;
-          
-          // Apply constraints
-          const maxTranslateX = (imageScale - 1) * lightboxImg.width / 2;
-          const maxTranslateY = (imageScale - 1) * lightboxImg.height / 2;
-          
-          imageTranslateX = Math.min(maxTranslateX, Math.max(-maxTranslateX, imageTranslateX));
-          imageTranslateY = Math.min(maxTranslateY, Math.max(-maxTranslateY, imageTranslateY));
-          
-          lightboxImg.style.transform = `translate3d(${imageTranslateX}px, ${imageTranslateY}px, 0) scale(${imageScale})`;
-        }
-        
-        // Only handle swipe if not zoomed, not dragging, and not recently zooming
-        if (imageScale === 1 && !isDragging && !isZooming) {
-          handleSwipe();
-        }
-        
-        // Clear the zoom flag after a short delay to prevent accidental swipes
-        // But make it shorter for better responsiveness
-        if (isZooming) {
-          clearTimeout(zoomDebounceTimer);
-          zoomDebounceTimer = setTimeout(() => {
-            isZooming = false;
-          }, 200); // Reduced from 300ms
-        }
-        
-        // Reset dragging flag
-        isDragging = false;
-        
-        // If scale is very close to 1, snap it exactly to 1
-        if (imageScale < 1.05 && imageScale > 0.95) {
-          resetZoom();
-        }
-      }, {passive: true});
-      
-      // Double tap to zoom with better feel
-      let lastTap = 0;
-      let lastTapX = 0;
-      let lastTapY = 0;
-      
-      lightbox.addEventListener('touchend', (e) => {
-        if (e.touches.length > 0) return; // Only process when all fingers are lifted
-        
-        const currentTime = new Date().getTime();
-        const tapLength = currentTime - lastTap;
-        
-        // Check if it's a double tap (300ms or less between taps)
-        if (tapLength < 300 && tapLength > 0) {
-          const touch = e.changedTouches[0];
-          const lightboxImg = document.querySelector('.lightbox-image');
-          const imgRect = lightboxImg.getBoundingClientRect();
-          
-          // Only double-tap zoom if touching the image
-          if (touch.clientX >= imgRect.left && touch.clientX <= imgRect.right &&
-              touch.clientY >= imgRect.top && touch.clientY <= imgRect.bottom) {
-            e.preventDefault();
-            
-            // Calculate tap position relative to image
-            const relativeX = (touch.clientX - imgRect.left) / imgRect.width;
-            const relativeY = (touch.clientY - imgRect.top) / imgRect.height;
-            
-            // Set transition for smooth zoom effect
-            lightboxImg.style.transition = 'transform 0.3s cubic-bezier(0.175, 0.885, 0.32, 1.275)';
-            
-            if (imageScale === 1) {
-              // Zoom in to the tap point
-              imageScale = 2.5;  // More natural zoom level
-              
-              // Calculate position to zoom to tap point
-              imageTranslateX = (imgRect.width / 2) - (touch.clientX - imgRect.left) * 2.5;
-              imageTranslateY = (imgRect.height / 2) - (touch.clientY - imgRect.top) * 2.5;
-              
-              // Apply constraints
-              const maxTranslateX = (imageScale - 1) * lightboxImg.width / 2;
-              const maxTranslateY = (imageScale - 1) * lightboxImg.height / 2;
-              
-              imageTranslateX = Math.min(maxTranslateX, Math.max(-maxTranslateX, imageTranslateX));
-              imageTranslateY = Math.min(maxTranslateY, Math.max(-maxTranslateY, imageTranslateY));
-              
-              lightboxImg.style.transform = `translate3d(${imageTranslateX}px, ${imageTranslateY}px, 0) scale(${imageScale})`;
-            } else {
-              // Reset zoom with animation
-              resetZoom();
-            }
-          }
-        }
-        
-        // Store data for next tap
-        lastTap = currentTime;
-        if (e.changedTouches.length > 0) {
-          lastTapX = e.changedTouches[0].clientX;
-          lastTapY = e.changedTouches[0].clientY;
-        }
-      });
-      
-      // Calculate distance between two touch points (for pinch) - optimized
-      function getPinchDistance(touches) {
-        const dx = touches[0].clientX - touches[1].clientX;
-        const dy = touches[0].clientY - touches[1].clientY;
-        return Math.sqrt(dx * dx + dy * dy);
-      }
-      
-      // Handle swipe gestures
-      function handleSwipe() {
-        const swipeThreshold = 50;
-        const horizontalSwipe = Math.abs(touchEndX - touchStartX);
-        const verticalSwipe = Math.abs(touchEndY - touchStartY);
-        
-        // Only trigger horizontal swipe if it's more horizontal than vertical
-        if (horizontalSwipe > verticalSwipe && horizontalSwipe > swipeThreshold) {
-          if (touchEndX < touchStartX) {
-            // Swipe left, go to next
-            navigateImages('next');
-          } else {
-            // Swipe right, go to prev
-            navigateImages('prev');
-          }
+        } else {
+          els.img.classList.add('lightbox-fade-in');
         }
       }
 
-      // Add mouse wheel zoom for desktop
-      let wheelTimeout = null;
-      let lastWheelTime = 0;
-      let zoomVelocity = 0;
-      let zoomAnimationFrame = null;
-      
-      lightbox.addEventListener('wheel', (e) => {
-        if (!lightbox.classList.contains('active')) return;
-        
+      showControls();
+    }
+
+    /* --------------------------------------------------------------- svg */
+
+    function renderObject(item) {
+      var obj = document.createElement('object');
+      obj.className = 'lightbox-object';
+      obj.type = SVG_MIME;
+      obj.data = item.src;
+      obj.setAttribute('aria-label', item.alt || cfg.labels.dialog);
+
+      // Fallback content shown if the SVG cannot be loaded/rendered.
+      var fallback = document.createElement('img');
+      fallback.src = item.src;
+      fallback.alt = item.alt || '';
+      fallback.className = 'lightbox-image lightbox-image--svg';
+      obj.appendChild(fallback);
+
+      obj.addEventListener('load', function () {
+        els.root.classList.remove('loading');
+      });
+      obj.addEventListener('error', function () {
+        els.root.classList.remove('loading');
+      });
+
+      els.svgHost.appendChild(obj);
+      els.root.classList.remove('loading');
+    }
+
+    /**
+     * Inline mode: the SVG is fetched, sanitised (scripts removed) and injected
+     * into the DOM so the page's own CSS applies. JS inside the SVG will not
+     * run; links, CSS animations and :hover/:focus styles do.
+     */
+    function renderInline(item) {
+      var token = ++svgToken;
+      els.root.classList.add('loading');
+
+      function fallbackToImage() {
+        if (token !== svgToken || current !== item) return;
+        els.root.classList.remove('loading');
+        mode = MODE_ZOOM;
+        els.content.classList.remove('interactive');
+        els.img.hidden = false;
+        els.img.alt = item.alt || '';
+        els.img.classList.add('lightbox-image--svg');
+        els.img.src = item.src;
+        resetZoom(false);
+      }
+
+      if (typeof window.fetch !== 'function' || typeof window.DOMParser !== 'function') {
+        fallbackToImage();
+        return;
+      }
+
+      window.fetch(item.src, { credentials: 'same-origin' })
+        .then(function (response) {
+          if (!response.ok) throw new Error('HTTP ' + response.status);
+          return response.text();
+        })
+        .then(function (text) {
+          if (token !== svgToken) return;
+          var doc = new window.DOMParser().parseFromString(text, SVG_MIME);
+          var root = doc.documentElement;
+          if (!root || root.nodeName.toLowerCase() !== 'svg') {
+            throw new Error('not an SVG document');
+          }
+          // remove script nodes (they would not execute anyway) and event attrs
+          Array.prototype.forEach.call(root.querySelectorAll('script'), function (node) {
+            node.parentNode.removeChild(node);
+          });
+          var imported = document.importNode(root, true);
+          els.svgHost.replaceChildren(imported);
+          els.root.classList.remove('loading');
+        })
+        .catch(function () {
+          fallbackToImage();
+        });
+    }
+
+    /* ---------------------------------------------------------- open/close */
+
+    function open(item) {
+      if (!item) return;
+      if (!isActive()) {
+        prevOverflow = document.body.style.overflow;
+        lastFocus = document.activeElement;
+        document.body.style.overflow = 'hidden';
+        els.root.removeAttribute('inert');
+        els.root.classList.add('active');
+        els.root.setAttribute('aria-hidden', 'false');
+      }
+      navToken++;
+      show(item);
+      // The dialog is focusable as soon as it is active: it is hidden with
+      // opacity + inert, never with `visibility`, so focus() is not refused.
+      if (els.close && typeof els.close.focus === 'function') {
+        els.close.focus({ preventScroll: true });
+      }
+      showControls();
+    }
+
+    function close() {
+      if (!isActive()) return;
+      var restore = lastFocus;
+      lastFocus = null;
+
+      navToken++;
+      clearTimeout(navTimer);
+      clearTimeout(hideTimer);
+      clearTimeout(zoomIdleTimer);
+
+      els.root.classList.remove('active', 'loading');
+      document.body.style.overflow = prevOverflow || '';
+      prevOverflow = '';
+
+      teardownSvg();
+      resetZoom(false);
+      els.img.removeAttribute('src');
+      current = null;
+      mode = MODE_ZOOM;
+
+      // Restore focus before hiding the dialog from screen readers.
+      if (restore && typeof restore.focus === 'function' && document.contains(restore)) {
+        restore.focus({ preventScroll: true });
+      }
+      els.root.setAttribute('aria-hidden', 'true');
+      els.root.setAttribute('inert', '');
+    }
+
+    /* ---------------------------------------------------------- navigation */
+
+    function loadSlide(item) {
+      var token = ++navToken;
+      clearTimeout(navTimer);
+
+      if (mode === MODE_ZOOM && els.img) els.img.classList.add('lightbox-fade');
+      els.root.classList.add('loading');
+
+      var settled = false;
+      function settle() {
+        if (settled || token !== navToken) return;
+        settled = true;
+        clearTimeout(navTimer);
+        els.root.classList.remove('loading');
+        show(item);
+      }
+
+      // Interactive SVGs load themselves; <object>/inline handle their own state.
+      if (item.mode === MODE_INTERACTIVE) {
+        settle();
+        return;
+      }
+
+      navTimer = setTimeout(settle, cfg.preloadTimeout);
+
+      var preload = new Image();
+      preload.onload = settle;
+      preload.onerror = settle; // BUGFIX: never leave the spinner running
+      preload.src = item.src;
+    }
+
+    function navigate(direction) {
+      if (!current || items.length < 2) return;
+      var step = direction === 'prev' || direction === -1 ? -1 : 1;
+      var next = current.index + step;
+
+      if (!cfg.loop && (next < 0 || next >= items.length)) return;
+      next = (next % items.length + items.length) % items.length;
+
+      loadSlide(items[next]);
+    }
+
+    /* ------------------------------------------------------------- gestures */
+
+    function cancelRaf() {
+      if (g.raf) {
+        window.cancelAnimationFrame(g.raf);
+        g.raf = null;
+      }
+    }
+
+    function handleDoubleTap(x, y) {
+      if (!isInsideImage({ x: x, y: y })) return;
+      var now = Date.now();
+      var isDouble = now - g.lastTapTime < 300 &&
+        Math.abs(x - g.lastTapX) < 30 &&
+        Math.abs(y - g.lastTapY) < 30;
+
+      if (isDouble) {
+        g.lastTapTime = 0;
+        if (scale > 1 + EPS) resetZoom(true);
+        else zoomAt(x, y, cfg.doubleTapScale, true);
+      } else {
+        g.lastTapTime = now;
+        g.lastTapX = x;
+        g.lastTapY = y;
+      }
+    }
+
+    function onTouchStart(e) {
+      if (!isActive()) return;
+      showControls();
+      // Interactive SVGs own their pointer handling (no zoom, pan or swipe).
+      if (mode === MODE_INTERACTIVE) return;
+      var touches = e.touches;
+
+      if (touches.length === 1) {
+        var point = touchPoint(touches[0]);
+        g.mode = scale > 1 + EPS && isInsideImage(point) ? 'pan' : 'tap';
+        g.startX = g.lastX = point.x;
+        g.startY = g.lastY = point.y;
+        g.startTime = Date.now();
+        g.suppressClick = false;
+        if (g.mode === 'pan') applyTransform(false);
+      } else if (touches.length === 2) {
         e.preventDefault();
-        
-        const lightboxImg = document.querySelector('.lightbox-image');
-        const imgRect = lightboxImg.getBoundingClientRect();
-        
-        // Check if mouse is over the image
-        if (e.clientX >= imgRect.left && e.clientX <= imgRect.right &&
-            e.clientY >= imgRect.top && e.clientY <= imgRect.bottom) {
-          
-          // Remove transition for instant response
-          lightboxImg.style.transition = 'none';
-          
-          // Get mouse position relative to image
-          const mouseX = e.clientX - imgRect.left;
-          const mouseY = e.clientY - imgRect.top;
-          
-          // Calculate position percentage (0 to 1)
-          const percentX = mouseX / imgRect.width;
-          const percentY = mouseY / imgRect.height;
-          
-          // Determine zoom direction and adjust velocity with adaptive zoom speed
-          const now = Date.now();
-          const timeDelta = now - lastWheelTime;
-          lastWheelTime = now;
-          
-          // Adjust zoom factor based on current scale for smoother feel
-          // Lower zoom factor when at extreme zoom levels
-          const currentZoomFactor = 0.1 * (1 - Math.abs(imageScale - 2.5) / 3);
-          
-          // Calculate velocity with smoothing
-          const rawDelta = Math.sign(-e.deltaY) * currentZoomFactor;
-          
-          // Smooth zoom velocity with exponential decay
-          if (timeDelta < 200) {
-            zoomVelocity = zoomVelocity * 0.7 + rawDelta * 0.3;
-          } else {
-            zoomVelocity = rawDelta;
-          }
-          
-          // Apply zoom with velocity
-          applySmoothedZoom(zoomVelocity, lightboxImg, percentX, percentY);
-          
-          // Update cursor based on zoom level
-          if (imageScale > 1) {
-            lightboxImg.classList.add('zoomed');
-          } else {
-            lightboxImg.classList.remove('zoomed');
-          }
-          
-          // Show controls when zooming
-          showControls();
-          
-          // Clear any previous timeout
-          clearTimeout(wheelTimeout);
-          
-          // Set a timeout to re-enable transitions after zooming stops
-          wheelTimeout = setTimeout(() => {
-            lightboxImg.style.transition = '';
-            
-            // If scale is very close to 1, snap it exactly to 1
-            if (imageScale < 1.05 && imageScale > 0.95) {
-              resetZoom();
-            }
-          }, 200);
-        }
-      }, { passive: false });
-      
-      // Smooth zoom application function
-      function applySmoothedZoom(velocity, lightboxImg, percentX, percentY) {
-        // Calculate new scale with limits and smooth acceleration
-        const prevScale = imageScale;
-        let newScale = Math.max(1, Math.min(4, prevScale + velocity));
-        
-        if (newScale !== prevScale) {
-          // When zooming in/out, adjust position to keep mouse point fixed
-          if (newScale > 1) {
-            // Calculate how much the image dimensions will change
-            const imgRect = lightboxImg.getBoundingClientRect();
-            const scaleRatio = newScale / prevScale;
-            
-            // More accurate calculation of how the image will grow/shrink
-            const deltaWidth = imgRect.width * (scaleRatio - 1);
-            const deltaHeight = imgRect.height * (scaleRatio - 1);
-            
-            // Adjust translation with improved accuracy
-            imageTranslateX -= (deltaWidth * percentX) - (deltaWidth / 2);
-            imageTranslateY -= (deltaHeight * percentY) - (deltaHeight / 2);
-            
-            // Apply constraints to prevent dragging too far with smoothing
-            const maxTranslateX = (newScale - 1) * lightboxImg.width / 2;
-            const maxTranslateY = (newScale - 1) * lightboxImg.height / 2;
-            
-            // Smooth constraint application
-            imageTranslateX = Math.min(maxTranslateX, Math.max(-maxTranslateX, imageTranslateX));
-            imageTranslateY = Math.min(maxTranslateY, Math.max(-maxTranslateY, imageTranslateY));
-          } else {
-            // Reset position when zooming back to 1 with smooth motion
-            const resetRatio = Math.max(0, (newScale - 1) / (prevScale - 1) || 0);
-            imageTranslateX *= resetRatio;
-            imageTranslateY *= resetRatio;
-          }
-          
-          // Apply the new scale
-          lightboxImg.style.transform = `translate(${imageTranslateX}px, ${imageTranslateY}px) scale(${newScale})`;
-          imageScale = newScale;
-        }
+        cancelRaf();
+        g.mode = 'pinch';
+        g.suppressClick = true;
+        g.pinchStartDist = distance(touchPoint(touches[0]), touchPoint(touches[1]));
+        g.pinchStartScale = scale;
+        applyTransform(false);
+      }
+    }
+
+    function onTouchMove(e) {
+      if (!isActive() || mode === MODE_INTERACTIVE) return;
+      var touches = e.touches;
+
+      if (touches.length === 2 && g.mode === 'pinch') {
+        e.preventDefault();
+        // Capture values now: Touch/TouchList objects must not be read inside rAF.
+        var a = touchPoint(touches[0]);
+        var b = touchPoint(touches[1]);
+        var dist = distance(a, b);
+        var center = midpoint(a, b);
+
+        cancelRaf();
+        g.raf = window.requestAnimationFrame(function () {
+          g.raf = null;
+          var nextScale = clampScale(g.pinchStartScale * (dist / g.pinchStartDist));
+          zoomAt(center.x, center.y, nextScale, false);
+        });
+        return;
       }
 
-      // Add mouse drag support for desktop when zoomed
-      let isDraggingMouse = false;
-      let mouseLastX = 0;
-      let mouseLastY = 0;
-      
-      lightbox.addEventListener('mousedown', (e) => {
-        const lightboxImg = document.querySelector('.lightbox-image');
-        const imgRect = lightboxImg.getBoundingClientRect();
-        
-        // Only enable dragging when clicked on the image and zoomed in
-        if (e.target === lightboxImg && imageScale > 1) {
-          e.preventDefault();
-          isDraggingMouse = true;
-          mouseLastX = e.clientX;
-          mouseLastY = e.clientY;
-          
-          // Remove transition for smoother dragging
-          lightboxImg.style.transition = 'none';
-          
-          // Show cursor style
-          lightboxImg.style.cursor = 'grabbing';
-        }
-      });
-      
-      document.addEventListener('mousemove', (e) => {
-        if (isDraggingMouse) {
-          const deltaX = e.clientX - mouseLastX;
-          const deltaY = e.clientY - mouseLastY;
-          
-          imageTranslateX += deltaX;
-          imageTranslateY += deltaY;
-          
-          // Apply constraints to prevent dragging too far
-          const lightboxImg = document.querySelector('.lightbox-image');
-          const maxTranslateX = (imageScale - 1) * lightboxImg.width / 2;
-          const maxTranslateY = (imageScale - 1) * lightboxImg.height / 2;
-          
-          imageTranslateX = Math.min(maxTranslateX, Math.max(-maxTranslateX, imageTranslateX));
-          imageTranslateY = Math.min(maxTranslateY, Math.max(-maxTranslateY, imageTranslateY));
-          
-          lightboxImg.style.transform = `translate(${imageTranslateX}px, ${imageTranslateY}px) scale(${imageScale})`;
-          
-          mouseLastX = e.clientX;
-          mouseLastY = e.clientY;
-          
-          // Show controls when dragging
-          showControls();
-        }
-      });
-      
-      document.addEventListener('mouseup', () => {
-        if (isDraggingMouse) {
-          isDraggingMouse = false;
-          
-          // Restore transition
-          const lightboxImg = document.querySelector('.lightbox-image');
-          lightboxImg.style.transition = '';
-          lightboxImg.style.cursor = '';
-        }
-      });
-      
-      // Update resetZoom function for smoother animation
-      function resetZoom() {
-        imageScale = 1;
-        imageTranslateX = 0;
-        imageTranslateY = 0;
-        previousScale = 1;
-        startScale = 1;
-        
-        const lightboxImg = document.querySelector('.lightbox-image');
-        lightboxImg.style.transition = 'transform 0.3s cubic-bezier(0.23, 1, 0.32, 1)';
-        lightboxImg.style.transform = 'translate3d(0, 0, 0) scale(1)';
-        lightboxImg.style.cursor = '';
-      }
+      if (touches.length === 1 && g.mode === 'pan') {
+        e.preventDefault();
+        var x = touches[0].clientX;
+        var y = touches[0].clientY;
+        var dx = x - g.lastX;
+        var dy = y - g.lastY;
+        tx += dx;
+        ty += dy;
+        g.lastX = x;
+        g.lastY = y;
 
-      function closeLightbox() {
-        lightbox.classList.remove('active');
-        document.body.style.overflow = '';
-        clearTimeout(inactivityTimer);
-        resetZoom();
+        cancelRaf();
+        g.raf = window.requestAnimationFrame(function () {
+          g.raf = null;
+          clampTranslate();
+          applyTransform(false);
+        });
       }
+    }
 
-      // Function to navigate between images - defined once here for global access
-      function navigateImages(direction) {
-        // Reset zoom when navigating
-        resetZoom();
-        
-        // Show controls when navigating
+    function onTouchEnd(e) {
+      if (!isActive() || mode === MODE_INTERACTIVE) return;
+      cancelRaf();
+
+      var gesture = g.mode;
+      var touch = e.changedTouches && e.changedTouches[0];
+      g.mode = 'idle';
+
+      if (gesture === 'pinch') {
+        if (scale < 1 + 0.02) resetZoom(true);
+        else {
+          clampTranslate();
+          applyTransform(true);
+        }
         showControls();
-        
-        const lightboxImg = document.querySelector('.lightbox-image');
-        currentLightboxImage = lightboxImg; // Store current image reference
-        
-        // Improved smooth fade transition
-        lightboxImg.classList.add('lightbox-fade');
-        
-        setTimeout(() => {
-          // Get all images
-          const images = Array.from(document.querySelectorAll('.markdown-section img'))
-            .filter(img => !img.closest('a'));
-          
-          if (images.length === 0) return;
-          
-          const currentSrc = lightboxImg.getAttribute('src');
-          const currentIndex = images.findIndex(img => img.src === currentSrc);
-          
-          let newIndex;
-          if (direction === 'prev') {
-            newIndex = (currentIndex - 1 + images.length) % images.length;
-          } else {
-            newIndex = (currentIndex + 1) % images.length;
-          }
-          
-          // Show loading indicator
-          lightbox.classList.add('loading');
-          
-          // Preload the image
-          const tempImg = new Image();
-          tempImg.onload = function() {
-            lightboxImg.src = images[newIndex].src;
-            document.querySelector('.lightbox-caption').textContent = images[newIndex].alt;
-            
-            // Update download link
-            const downloadBtn = document.querySelector('.lightbox-download');
-            downloadBtn.href = images[newIndex].src;
-            downloadBtn.setAttribute('download', images[newIndex].alt || 'image');
-            
-            lightbox.classList.remove('loading');
-            
-            // Fade in the new image
-            setTimeout(() => {
-              lightboxImg.classList.remove('lightbox-fade');
-              lightboxImg.classList.add('lightbox-fade-in');
-            }, 50);
-          };
-          tempImg.src = images[newIndex].src;
-        }, 150);
+        return;
       }
 
-      // Make navigateImages globally available to the plugin
-      lightboxPlugin.navigateImages = navigateImages;
+      if (!touch) return;
 
-      // Remove any previous instance of the navigateImages function to avoid duplicates
-      if (typeof navigateImages === 'function') {
-        // Remove old function
+      var x = touch.clientX;
+      var y = touch.clientY;
+      var dx = x - g.startX;
+      var dy = y - g.startY;
+      var elapsed = Date.now() - g.startTime;
+      var moved = Math.abs(dx) > 10 || Math.abs(dy) > 10;
+
+      if (gesture === 'pan' && scale > 1 + EPS) {
+        clampTranslate();
+        applyTransform(true);
+        return;
       }
+
+      if (!moved && elapsed < 300) {
+        handleDoubleTap(x, y);
+        return;
+      }
+
+      // swipe navigation (only when not zoomed)
+      if (scale <= 1 + EPS) {
+        var horizontal = Math.abs(dx);
+        var vertical = Math.abs(dy);
+        var fast = horizontal / Math.max(elapsed, 1) > cfg.swipeVelocity;
+        if (horizontal > vertical && (horizontal > cfg.swipeThreshold || (fast && horizontal > 24))) {
+          g.suppressClick = true;
+          navigate(dx < 0 ? 'next' : 'prev');
+        }
+      }
+    }
+
+    function onWheel(e) {
+      if (!isActive() || mode !== MODE_ZOOM) return;
+      if (!isInsideImage({ x: e.clientX, y: e.clientY })) return;
+
+      e.preventDefault();
+      var unit = e.deltaMode === 1 ? 16 : e.deltaMode === 2 ? 100 : 1;
+      var factor = clamp(Math.exp(-e.deltaY * unit * 0.0015), 0.6, 1.6);
+      zoomAt(e.clientX, e.clientY, scale * factor, false);
+      showControls();
+
+      clearTimeout(zoomIdleTimer);
+      zoomIdleTimer = setTimeout(function () {
+        if (!isActive()) return;
+        if (scale <= 1 + EPS) resetZoom(true);
+        else applyTransform(true);
+      }, 200);
+    }
+
+    function bindGestures() {
+      // touch
+      els.root.addEventListener('touchstart', onTouchStart, { passive: false });
+      els.root.addEventListener('touchmove', onTouchMove, { passive: false });
+      els.root.addEventListener('touchend', onTouchEnd, { passive: true });
+      els.root.addEventListener('touchcancel', onTouchEnd, { passive: true });
+
+      // wheel zoom (only over the image, so the caption stays scrollable)
+      els.img.addEventListener('wheel', onWheel, { passive: false });
+
+      // mouse drag-to-pan
+      els.img.addEventListener('mousedown', function (e) {
+        if (!isActive() || mode !== MODE_ZOOM || scale <= 1 + EPS) return;
+        e.preventDefault();
+        g.mousePan = true;
+        g.lastX = e.clientX;
+        g.lastY = e.clientY;
+        els.img.classList.add('panning');
+        applyTransform(false);
+      });
+
+      window.addEventListener('mousemove', function (e) {
+        if (!g.mousePan) return;
+        tx += e.clientX - g.lastX;
+        ty += e.clientY - g.lastY;
+        g.lastX = e.clientX;
+        g.lastY = e.clientY;
+        clampTranslate();
+        applyTransform(false);
+        showControls();
+      }, { passive: true });
+
+      window.addEventListener('mouseup', function () {
+        if (!g.mousePan) return;
+        g.mousePan = false;
+        els.img.classList.remove('panning');
+        clampTranslate();
+        applyTransform(true);
+      }, { passive: true });
+
+      // auto-hiding controls
+      els.root.addEventListener('mousemove', showControls, { passive: true });
+      els.root.addEventListener('touchstart', showControls, { passive: true });
+
+      // click handling
+      els.root.addEventListener('click', function (e) {
+        if (g.suppressClick) {
+          g.suppressClick = false;
+          return;
+        }
+        if (e.target === els.root || e.target === els.content) close();
+      });
+
+      els.close.addEventListener('click', close);
+      els.prev.addEventListener('click', function () { navigate('prev'); });
+      els.next.addEventListener('click', function () { navigate('next'); });
+
+      // keyboard
+      document.addEventListener('keydown', function (e) {
+        if (!isActive() || isTypingTarget(e.target)) return;
+        if (e.key === 'Escape') {
+          e.preventDefault();
+          close();
+        } else if (e.key === 'ArrowLeft') {
+          e.preventDefault();
+          navigate('prev');
+        } else if (e.key === 'ArrowRight') {
+          e.preventDefault();
+          navigate('next');
+        } else if (e.key === 'Tab') {
+          trapFocus(e);
+        }
+      });
+    }
+
+    function focusables() {
+      return Array.prototype.slice
+        .call(els.root.querySelectorAll('button, a[href], [tabindex]:not([tabindex="-1"])'))
+        .filter(function (el) {
+          return !el.disabled && !el.hidden && el.getClientRects().length > 0;
+        });
+    }
+
+    function trapFocus(e) {
+      var list = focusables();
+      if (!list.length) return;
+      var first = list[0];
+      var last = list[list.length - 1];
+      var active = document.activeElement;
+
+      if (!els.root.contains(active)) {
+        e.preventDefault();
+        first.focus({ preventScroll: true });
+        return;
+      }
+      if (e.shiftKey && (active === first || active === els.root)) {
+        e.preventDefault();
+        last.focus({ preventScroll: true });
+      } else if (!e.shiftKey && active === last) {
+        e.preventDefault();
+        first.focus({ preventScroll: true });
+      }
+    }
+
+    /* --------------------------------------------------------------- init */
+
+    function init() {
+      if (inited) return;
+      inited = true;
+      cfg = readConfig();
+      injectStyles();
+      buildDom();
+      if (!('inert' in window.HTMLElement.prototype)) {
+        els.root.classList.add('no-inert');
+      }
+      bindGestures();
+    }
+
+    /* --------------------------------------------------------------- hooks */
+
+    hook.mounted(function () {
+      init();
     });
 
-    // Process images after each page load
-    hook.doneEach(() => {
-      // Get all images that aren't inside links
-      const images = Array.from(document.querySelectorAll('.markdown-section img'))
-        .filter(img => !img.closest('a'));
-      
-      if (images.length === 0) return;
+    hook.doneEach(function () {
+      // Defensive: doneEach can fire before mounted on some setups.
+      if (!inited) init();
 
-      // Set up lightbox navigation using the global function
-      document.querySelector('.lightbox-prev').addEventListener('click', () => {
-        lightboxPlugin.navigateImages('prev');
-      });
+      if (isActive()) close();
 
-      document.querySelector('.lightbox-next').addEventListener('click', () => {
-        lightboxPlugin.navigateImages('next');
-      });
+      var bound = refreshItems();
 
-      // Function to toggle navigation buttons visibility based on image count
-      function toggleNavigationButtons(show) {
-        const prevBtn = document.querySelector('.lightbox-prev');
-        const nextBtn = document.querySelector('.lightbox-next');
-        
-        if (show) {
-          prevBtn.style.display = '';
-          nextBtn.style.display = '';
-        } else {
-          prevBtn.style.display = 'none';
-          nextBtn.style.display = 'none';
-        }
-      }
-
-      // Toggle navigation buttons based on the number of images
-      toggleNavigationButtons(images.length > 1);
-
-      // Add click listeners to all standalone images
-      images.forEach(img => {
-        img.style.cursor = 'zoom-in';
-        img.addEventListener('click', () => {
-          const lightbox = document.getElementById('image-lightbox');
-          const lightboxImg = document.querySelector('.lightbox-image');
-          
-          // FIX: Don't add fade class before showing the image initially
-          // Reset classes without adding fade initially
-          lightboxImg.classList.remove('lightbox-fade');
-          lightboxImg.classList.remove('lightbox-fade-in');
-          
-          // Show loading indicator
-          lightbox.classList.add('loading');
-          
-          // Set src directly first to fix black screen issue
-          lightboxImg.src = img.src;
-          
-          // Show lightbox immediately 
-          lightbox.classList.add('active');
-          
-          // Set caption
-          document.querySelector('.lightbox-caption').textContent = img.alt;
-          
-          // Set download link
-          const downloadBtn = document.querySelector('.lightbox-download');
-          downloadBtn.href = img.src;
-          downloadBtn.setAttribute('download', img.alt || 'image');
-          
-          // Remove loading indicator
-          lightbox.classList.remove('loading');
-          
-          // Toggle navigation buttons based on image count
-          toggleNavigationButtons(images.length > 1);
-          
-          // Add fade-in class after a short delay to ensure image is visible
-          setTimeout(() => {
-            lightboxImg.classList.add('lightbox-fade-in');
-          }, 10);
-          
-          // Prevent body scrolling while lightbox is open
-          document.body.style.overflow = 'hidden';
-          
-          // Show controls initially, then fade out
-          const controls = document.querySelector('.lightbox-controls');
-          const caption = document.querySelector('.lightbox-caption');
-          controls.classList.remove('fade-out');
-          caption.classList.remove('fade-out');
-          
-          // Trigger the inactivity timer
-          setTimeout(() => {
-            if (lightbox.classList.contains('active')) {
-              controls.classList.add('fade-out');
-              caption.classList.add('fade-out');
+      bound.forEach(function (item) {
+        var img = item.el;
+        img.classList.add('lightbox-thumb');
+        if (img.dataset.lightboxBound === '1') return;
+        img.dataset.lightboxBound = '1';
+        img.addEventListener('click', function () {
+          // Re-resolve in case attributes changed since binding.
+          refreshItems();
+          var fresh = null;
+          for (var i = 0; i < items.length; i++) {
+            if (items[i].el === img) {
+              fresh = items[i];
+              break;
             }
-          }, 2000);
+          }
+          if (fresh) open(fresh);
         });
       });
     });
+
+    /* ----------------------------------------------------------- public api */
+
+    lightboxPlugin.open = function (target) {
+      if (!inited) init();
+      refreshItems();
+      var item = null;
+
+      // Ad-hoc slide: docsifyLightbox.open({ src, alt, mode }) — no <img> needed.
+      if (target && typeof target === 'object' && target.src) {
+        var adhocMode = target.mode === MODE_INTERACTIVE || target.mode === 'object' ||
+          target.mode === 'inline' ? MODE_INTERACTIVE : MODE_ZOOM;
+        if (adhocMode === MODE_INTERACTIVE && !isSvgUrl(target.src)) adhocMode = MODE_ZOOM;
+        item = {
+          el: null,
+          index: 0,
+          src: target.src,
+          alt: target.alt || '',
+          mode: adhocMode,
+          render: target.mode === 'inline' ? 'inline' : cfg.svgMode
+        };
+        items = [item];
+        open(item);
+        return true;
+      }
+
+      if (typeof target === 'number') item = items[target] || null;
+      else {
+        for (var i = 0; i < items.length; i++) {
+          if (items[i].src === target || items[i].el === target) {
+            item = items[i];
+            break;
+          }
+        }
+      }
+      if (item) open(item);
+      return !!item;
+    };
+    lightboxPlugin.close = close;
+    lightboxPlugin.refresh = function () {
+      if (!inited) init();
+      return refreshItems();
+    };
+    lightboxPlugin.items = function () { return items.slice(); };
   };
 
-  // Register plugin with docsify
+  /* ------------------------------------------------------------- register */
+
   window.$docsify = window.$docsify || {};
   window.$docsify.plugins = window.$docsify.plugins || [];
   window.$docsify.plugins.push(lightboxPlugin);
+
+  // Public API. The factory properties only exist once Docsify has instantiated
+  // the plugin, hence the typeof guards.
+  window.docsifyLightbox = {
+    open: function (target) {
+      return typeof lightboxPlugin.open === 'function' && lightboxPlugin.open(target);
+    },
+    close: function () {
+      return typeof lightboxPlugin.close === 'function' && lightboxPlugin.close();
+    },
+    refresh: function () {
+      return typeof lightboxPlugin.refresh === 'function' && lightboxPlugin.refresh();
+    },
+    items: function () {
+      return typeof lightboxPlugin.items === 'function' ? lightboxPlugin.items() : [];
+    }
+  };
 })();
