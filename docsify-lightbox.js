@@ -1064,6 +1064,11 @@ to { transform: translate(-50%, -50%) rotate(360deg); }
         if (e.target === els.root || e.target === els.content) close();
       });
 
+      // Delegated: other plugins (img-grid, img-caption, lazy loaders) clone or
+      // re-parent images after doneEach, which would orphan per-element
+      // listeners and leave stale `data-*` markers on the clones.
+      document.addEventListener('click', onThumbnailClick);
+
       els.close.addEventListener('click', close);
       els.prev.addEventListener('click', function () { navigate('prev'); });
       els.next.addEventListener('click', function () { navigate('next'); });
@@ -1084,6 +1089,27 @@ to { transform: translate(-50%, -50%) rotate(360deg); }
           trapFocus(e);
         }
       });
+    }
+
+    function onThumbnailClick(e) {
+      if (isActive()) return;
+      var target = e.target;
+      if (!target || target.nodeType !== 1 || target.tagName !== 'IMG') return;
+      try {
+        if (!target.matches(cfg.selector)) return;
+      } catch (err) {
+        return;
+      }
+      if (e.defaultPrevented || e.button !== 0 && typeof e.button === 'number') return;
+
+      refreshItems();
+      for (var i = 0; i < items.length; i++) {
+        if (items[i].el === target) {
+          e.preventDefault();
+          open(items[i]);
+          return;
+        }
+      }
     }
 
     function focusables() {
@@ -1141,25 +1167,8 @@ to { transform: translate(-50%, -50%) rotate(360deg); }
 
       if (isActive()) close();
 
-      var bound = refreshItems();
-
-      bound.forEach(function (item) {
-        var img = item.el;
-        img.classList.add('lightbox-thumb');
-        if (img.dataset.lightboxBound === '1') return;
-        img.dataset.lightboxBound = '1';
-        img.addEventListener('click', function () {
-          // Re-resolve in case attributes changed since binding.
-          refreshItems();
-          var fresh = null;
-          for (var i = 0; i < items.length; i++) {
-            if (items[i].el === img) {
-              fresh = items[i];
-              break;
-            }
-          }
-          if (fresh) open(fresh);
-        });
+      refreshItems().forEach(function (item) {
+        item.el.classList.add('lightbox-thumb');
       });
     });
 

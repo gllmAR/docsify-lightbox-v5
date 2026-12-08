@@ -234,7 +234,25 @@ test('prev/next listeners are bound exactly once across route renders', () => {
   assert.equal(counts.get('lightbox-next|click'), 1);
 });
 
-test('thumbnail click listeners are bound once per image', () => {
+test('clicks are delegated: cloned/re-parented thumbnails still open', () => {
+  const env = createEnv({ body: '<img src="a.png" alt="A"><img src="b.png" alt="B">' });
+
+  // Simulate docsify-img-grid: images are cloned into wrappers after rendering.
+  const grid = env.document.createElement('div');
+  grid.className = 'img-grid-item';
+  env.qsa('.markdown-section img').forEach((img) => grid.appendChild(img.cloneNode(true)));
+  env.qs('.markdown-section').replaceChildren(grid);
+
+  const clone = env.qsa('.markdown-section img')[1];
+  assert.equal(clone.dataset.lightboxBound, undefined, 'no binding marker leaks into clones');
+  clone.click();
+
+  assert.equal(env.lightbox().classList.contains('active'), true);
+  assert.ok(env.shown().endsWith('b.png'));
+  assert.equal(env.caption(), 'B');
+});
+
+test('no per-image click listeners are attached (delegation only)', () => {
   const env = createEnv({
     body: '<img src="a.png"><img src="b.png">',
     autoRun: false
@@ -245,7 +263,10 @@ test('thumbnail click listeners are bound once per image', () => {
   env.runDoneEach();
   env.runDoneEach();
 
-  assert.equal(counts.get('lightbox-thumb|click'), 2);
+  const attrs = counts.get('lightbox-prev|click');
+  assert.equal(attrs, 1, 'controls still bound once');
+  const thumbKeys = [...counts.keys()].filter((key) => key.startsWith('lightbox-thumb|'));
+  assert.deepEqual(thumbKeys, [], 'no listener is attached to individual thumbnails');
 });
 
 /* ------------------------------------------------------------- navigation */

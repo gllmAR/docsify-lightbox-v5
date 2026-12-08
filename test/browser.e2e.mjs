@@ -316,6 +316,13 @@ check('gallery: one Next click advances exactly one image', async (page) => {
     imgs.map((img) => img.src)
   );
   assert.ok(order.length > 3);
+  // docsify-img-grid clones every image into a wrapper: clicks must still work
+  assert.ok(
+    (await page.$$eval('.markdown-section img', (imgs) =>
+      imgs.filter((img) => img.closest('.img-grid-item')).length
+    )) > 0,
+    'gallery images are grid clones'
+  );
 
   await page.evaluate(() => document.querySelector('.markdown-section img').click());
   await page.waitForFunction(() =>
