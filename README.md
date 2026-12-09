@@ -247,7 +247,7 @@ override examples.
 
 ## Development
 
-Requires Node 20+.
+Requires Node 22+.
 
 ```bash
 npm install                            # jsdom + puppeteer (dev only)
@@ -261,8 +261,9 @@ npm run test:e2e                       # 13 Chromium checks: wheel zoom, pan, pi
 
 `test:e2e` resolves Puppeteer from `node_modules`, `$PUPPETEER_MODULE` or a global
 install, and skips cleanly when Chromium cannot be launched. CI
-(`.github/workflows/ci.yml`) runs the unit tests on Node 20 and 22, the browser
-suite on Chromium, and verifies the generated `_sidebar.md` is committed.
+(`.github/workflows/ci.yml`) runs the unit tests on Node 22 and 24, the browser
+suite on Chromium, checks the `npm pack` contents, and verifies that the
+generated `_sidebar.md` is committed.
 
 ## Demo
 

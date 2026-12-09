@@ -32,7 +32,7 @@
   },
   "homepage": "https://gllmar.github.io/docsify-lightbox-v5/",
   "engines": {
-    "node": ">=20"
+    "node": ">=22"
   },
   "scripts": {
     "test": "node --test test/lightbox.test.mjs",
@@ -44,7 +44,7 @@
     "test:all": "npm test && npm run test:e2e"
   },
   "devDependencies": {
-    "jsdom": "^24.1.3",
-    "puppeteer": "^25.5.0"
+    "jsdom": "^31.0.1",
+    "puppeteer": "^26.0.0"
   }
 }

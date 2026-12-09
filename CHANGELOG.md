@@ -36,6 +36,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- Node **20 dropped** (EOL): `engines` is now `>=22` and CI tests Node 22 + 24.
+  Dev dependencies moved to jsdom 31 / puppeteer 26 and the workflows to
+  `actions/checkout@v7` / `actions/setup-node@v7`.
 - Demo site pinned to the stable Docsify `5.1.0` (was `^5.0.0-rc`) and to exact
   plugin versions; the browser suite now also proves the plugin on 5.1.0.
 - CI: `permissions: contents: read`, per-job timeouts, a `package contents` job
