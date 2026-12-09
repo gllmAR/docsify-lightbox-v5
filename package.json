@@ -1,14 +1,47 @@
 {
   "name": "docsify-lightbox",
   "version": "5.1.0",
-  "private": true,
   "description": "Self-contained lightbox plugin for Docsify with interactive SVG support and per-image opt-out",
-  "type": "module",
+  "main": "docsify-lightbox.js",
+  "unpkg": "docsify-lightbox.js",
+  "jsdelivr": "docsify-lightbox.js",
+  "files": [
+    "docsify-lightbox.js",
+    "docsify-lightbox.css",
+    "README.md",
+    "CHANGELOG.md",
+    "LICENSE"
+  ],
+  "keywords": [
+    "docsify",
+    "docsify-plugin",
+    "lightbox",
+    "image-viewer",
+    "svg",
+    "zoom",
+    "gallery"
+  ],
+  "license": "MIT",
+  "author": "gllmar",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/gllmAR/docsify-lightbox-v5.git"
+  },
+  "bugs": {
+    "url": "https://github.com/gllmAR/docsify-lightbox-v5/issues"
+  },
+  "homepage": "https://gllmar.github.io/docsify-lightbox-v5/",
+  "engines": {
+    "node": ">=20"
+  },
   "scripts": {
     "test": "node --test test/",
-    "test:e2e": "node test/browser.e2e.mjs"
+    "test:e2e": "node test/browser.e2e.mjs",
+    "pretest": "node --check docsify-lightbox.js",
+    "prepublishOnly": "npm test"
   },
   "devDependencies": {
-    "jsdom": "^24.1.3"
+    "jsdom": "^24.1.3",
+    "puppeteer": "^25.5.0"
   }
 }

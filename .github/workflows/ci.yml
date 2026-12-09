@@ -1,0 +1,60 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  unit:
+    name: unit (node ${{ matrix.node }})
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        node: ['20', '22']
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: ${{ matrix.node }}
+          cache: npm
+      # jsdom only — skip the ~150 MB Chromium download
+      - run: PUPPETEER_SKIP_DOWNLOAD=1 npm ci
+      - run: npm test
+
+  browser:
+    name: browser (chromium)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+      - run: npm ci
+      # npm may skip package install scripts; fetch Chromium explicitly.
+      - run: npx puppeteer browsers install chrome
+      # The e2e suite serves the repo, loads the Docsify demo site from the CDN
+      # and drives it with Puppeteer (zoom, pan, <object> scripts, opt-out).
+      - run: npm run test:e2e
+
+  generated:
+    name: generated sidebar is up to date
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          submodules: recursive
+      - run: bash docsh/10_generate_sidebar.sh
+      - name: Verify _sidebar.md is committed
+        run: |
+          if ! git diff --exit-code -- _sidebar.md; then
+            echo "::error::_sidebar.md is out of date — run 'bash docsh/10_generate_sidebar.sh' and commit."
+            exit 1
+          fi

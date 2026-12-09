@@ -1,5 +1,8 @@
 # Docsify Lightbox v5
 
+[![CI](https://github.com/gllmAR/docsify-lightbox-v5/actions/workflows/ci.yml/badge.svg)](https://github.com/gllmAR/docsify-lightbox-v5/actions/workflows/ci.yml)
+[![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](./LICENSE)
+
 A self-contained lightbox plugin for [Docsify](https://docsify.js.org/). One script, no extra CSS required.
 
 Built and tested against Docsify v5 (`5.0.0-rc`); also works with v4.
@@ -72,6 +75,9 @@ always wins when used explicitly.
   over an `<object>`.
 - Prev / next buttons, backdrop click, Esc (in `inline` mode) and the close
   button still work.
+- Controls stay visible instead of auto-hiding: pointer moves inside an
+  `<object>` cannot be observed, so hiding them would leave no way to bring them
+  back without moving to the backdrop.
 - The state is exposed as `data-mode="interactive"` (or `"zoom"`) on the
   lightbox root, so you can restyle controls per mode:
 
@@ -255,6 +261,10 @@ Same file rendered inline, so it inherits this page's theme:
 Opted-out image (clicking it does nothing):
 
 <img src="./medias/vector-complex.svg" alt="Not a lightbox image" data-lightbox="off">
+
+## License
+
+[MIT](./LICENSE). See [CHANGELOG.md](./CHANGELOG.md) for release notes.
 
 ## How it works
 

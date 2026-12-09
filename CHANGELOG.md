@@ -1,0 +1,69 @@
+# Changelog
+
+All notable changes to this project are documented in this file.
+
+The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
+and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
+
+## [Unreleased]
+
+## [5.1.0] — 2026-12-08
+
+First version with automated tests, interactive SVG support and per-image opt-out.
+
+### Added
+
+- **Interactive SVG**: `data-lightbox="interactive"` renders the file as
+  `<object type="image/svg+xml">` so scripts, links, SMIL and `<foreignObject>`
+  HTML work; `data-lightbox="inline"` fetches and injects the SVG (scripts
+  stripped, inherits page CSS). Globals `svgMode` and `autoInteractive`.
+- **Per-image opt-out**: `data-lightbox="off|none|false|no|disable|disabled"`,
+  `.no-lightbox`, `data-no-lightbox`. Images inside `<a>` stay links unless opted
+  in with `data-lightbox="zoom"`.
+- Config block `window.$docsify.lightbox` (modes, zoom limits, swipe threshold,
+  hide delay, loop, preload timeout, selector, labels).
+- Public API: `docsifyLightbox.open/close/refresh/items`, including ad-hoc
+  slides via `open({ src, alt, mode })`.
+- Examples page (`examples/README.md`) with seven worked examples and a
+  compatibility matrix.
+- 23 jsdom tests (`npm test`) and 11 real-browser checks (`npm run test:e2e`).
+
+### Fixed
+
+- Prev/next listeners were re-bound on every route render, so a single click
+  could skip images.
+- `findIndex() === -1` produced a wrong neighbour when navigating.
+- Preloading had no error path: a broken image left the spinner running forever.
+- Navigation timers could stack up; now guarded by a navigation token.
+- Injected defaults overrode user stylesheets; they are now injected as the
+  first node of `<head>` and scoped to `#image-lightbox`, which also stops theme
+  rules such as docsify v5's `button[type] {}` from restyling the controls.
+- SVG detection by `src$=".svg"` missed query strings, fragments and data URIs.
+- Double-tap zoom used a wrong offset formula, so the zoom target drifted.
+- Zoom limits were inconsistent between pinch/wheel/double-tap.
+- `Touch`/`TouchList` objects were read inside `requestAnimationFrame`.
+- `doneEach` could run before the dialog existed; no idempotency or teardown.
+- Competing auto-hide timers; `body.overflow` was not restored; dead code.
+- Focus never reached the dialog because it was hidden with a `visibility`
+  transition; hiding now uses opacity + `pointer-events` + `inert`.
+- Thumbnail clicks were bound per element, which broke as soon as another
+  plugin cloned or re-parented images (e.g. `docsify-img-grid`). Clicks are now
+  delegated on `document`.
+- Auto-hidden controls kept a phantom hit area: an invisible button showed the
+  hand cursor and stole clicks. Faded controls are now `pointer-events: none`,
+  and the empty control strip no longer swallows backdrop clicks.
+- The full-viewport `backdrop-filter` was dropped (it was re-blurred every frame
+  while an interactive SVG animated underneath).
+- Controls stay visible while an interactive SVG is open, because pointer
+  activity inside an `<object>` cannot be observed.
+
+### Changed
+
+- Swipe uses a combined distance/velocity threshold; swipe start/end coordinates
+  use `clientX/Y` instead of `screenX/Y`.
+- Default styles are scoped to `#image-lightbox`, so overrides use
+  `#image-lightbox .lightbox-…` selectors (see README).
+- Captions are hidden when empty; download filenames come from the file name
+  rather than the alt text.
+- Accessibility: `role="dialog"`, `aria-modal`, `aria-live` caption, focus trap
+  and focus restore, `prefers-reduced-motion`, labelled controls.
