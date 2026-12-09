@@ -67,9 +67,18 @@ const server = createServer((req, res) => {
     res.writeHead(404).end('not found');
     return;
   }
-  res.writeHead(200, { 'content-type': MIME[extname(file)] || 'application/octet-stream' });
+  const headers = { 'content-type': MIME[extname(file)] || 'application/octet-stream' };
+  if (url === '/test/fixtures/csp.html') {
+    headers['content-security-policy'] =
+      "default-src 'self'; style-src 'self'; script-src 'self' 'unsafe-inline'; img-src 'self' data:";
+  }
+  res.writeHead(200, headers);
   createReadStream(file).pipe(res);
 });
+
+// Always navigate from the demo site, never from whatever page a check left
+// behind (e.g. the CSP fixture).
+const siteUrl = () => `http://127.0.0.1:${port}/index.html`;
 
 const results = [];
 const check = (name, fn) => results.push({ name, fn });
@@ -247,7 +256,7 @@ check('opted-out image does not open the lightbox', async (page) => {
 });
 
 check('examples page: script-driven SVG reacts to clicks inside <object>', async (page) => {
-  await page.goto(page.url().split('#')[0] + '#/examples/', { waitUntil: 'networkidle2' });
+  await page.goto(siteUrl() + '#/examples/', { waitUntil: 'networkidle2' });
   await page.waitForSelector('.markdown-section img');
   await tick(300);
 
@@ -317,7 +326,7 @@ check('examples page: ad-hoc docsifyLightbox.open({src}) works', async (page) =>
 });
 
 check('auto-hidden controls stop stealing cursor and clicks', async (page) => {
-  await page.goto(page.url().split('#')[0] + '#/images_gallery/', { waitUntil: 'networkidle2' });
+  await page.goto(siteUrl() + '#/images_gallery/', { waitUntil: 'networkidle2' });
   await page.waitForSelector('.markdown-section img');
   await tick(300);
   await clickFirstSlide(page);
@@ -362,7 +371,7 @@ check('auto-hidden controls stop stealing cursor and clicks', async (page) => {
 });
 
 check('interactive SVG keeps its controls visible (no pointer signal inside <object>)', async (page) => {
-  await page.goto(page.url().split('#')[0] + '#/examples/', { waitUntil: 'networkidle2' });
+  await page.goto(siteUrl() + '#/examples/', { waitUntil: 'networkidle2' });
   await page.waitForSelector('.markdown-section img');
   await tick(300);
   await page.evaluate(() => {
@@ -393,7 +402,7 @@ check('interactive SVG keeps its controls visible (no pointer signal inside <obj
 });
 
 check('inline mode neutralises a hostile SVG in a real browser', async (page) => {
-  await page.goto(page.url().split('#')[0] + '#/examples/', { waitUntil: 'networkidle2' });
+  await page.goto(siteUrl() + '#/examples/', { waitUntil: 'networkidle2' });
   await page.evaluate(() => { window.__pwned = null; });
 
   const opened = await page.evaluate(() =>
@@ -453,7 +462,7 @@ check('inline mode neutralises a hostile SVG in a real browser', async (page) =>
 });
 
 check('gallery: one Next click advances exactly one image', async (page) => {
-  await page.goto(page.url().split('#')[0] + '#/images_gallery/', { waitUntil: 'networkidle2' });
+  await page.goto(siteUrl() + '#/images_gallery/', { waitUntil: 'networkidle2' });
   await page.waitForSelector('.markdown-section img');
   await tick(300);
 
@@ -489,7 +498,7 @@ check('gallery: one Next click advances exactly one image', async (page) => {
 
 check('touch: pinch zooms, double-tap zooms, swipe navigates', async (page) => {
   await page.setViewport({ width: 1280, height: 900, hasTouch: true });
-  await page.goto(page.url().split('#')[0] + '#/images_gallery/', { waitUntil: 'networkidle2' });
+  await page.goto(siteUrl() + '#/images_gallery/', { waitUntil: 'networkidle2' });
   await page.waitForSelector('.markdown-section img');
   await tick(300);
   await clickFirstSlide(page);
@@ -568,6 +577,181 @@ check('touch: pinch zooms, double-tap zooms, swipe navigates', async (page) => {
   await page.setViewport({ width: 1280, height: 900 });
   await page.keyboard.press('Escape');
   await tick(200);
+});
+
+check('strict CSP: external stylesheet + injectStyles: false is styled', async (page) => {
+  const violations = [];
+  const onConsole = (msg) => {
+    if (/Content Security Policy/i.test(msg.text())) violations.push(msg.text());
+  };
+  page.on('console', onConsole);
+
+  await page.goto(`http://127.0.0.1:${port}/test/fixtures/csp.html`, { waitUntil: 'networkidle2' });
+  await page.waitForFunction(
+    () => document.getElementById('image-lightbox')?.classList.contains('active'),
+    { timeout: 15000 }
+  );
+  await tick(400);
+
+  const state = await page.evaluate(() => {
+    const root = document.getElementById('image-lightbox');
+    const img = document.querySelector('.lightbox-image');
+    const rootStyle = getComputedStyle(root);
+    const imgStyle = getComputedStyle(img);
+    return {
+      position: rootStyle.position,
+      background: rootStyle.backgroundColor,
+      zIndex: rootStyle.zIndex,
+      maxHeight: imgStyle.maxHeight,
+      injected: !!document.getElementById('docsify-lightbox-style')
+    };
+  });
+
+  assert.equal(state.injected, false, 'defaults must not be injected');
+  assert.equal(state.position, 'fixed', 'external stylesheet applied');
+  assert.notEqual(state.background, 'rgba(0, 0, 0, 0)');
+  assert.equal(state.zIndex, '1000');
+  assert.ok(
+    parseFloat(state.maxHeight) > 100,
+    `image sizing applied (max-height ${state.maxHeight})`
+  );
+  assert.deepEqual(violations, [], `CSP violations: ${violations.join(' | ')}`);
+
+  page.off('console', onConsole);
+});
+
+check('a11y: the open dialog passes axe-core (zoom + interactive)', async (page) => {
+  const axePath = require.resolve('axe-core/axe.min.js');
+
+  const audit = async () => {
+    await page.addScriptTag({ path: axePath });
+    const result = await page.evaluate(async () => {
+      const context = document.getElementById('image-lightbox');
+      const report = await window.axe.run(context, {
+        runOnly: { type: 'tag', values: ['wcag2a', 'wcag2aa'] }
+      });
+      return report.violations.map((violation) => ({
+        id: violation.id,
+        impact: violation.impact,
+        nodes: violation.nodes.length,
+        help: violation.help
+      }));
+    });
+    return result;
+  };
+
+  // --- zoomable image ---
+  await page.goto(siteUrl() + '#/images_gallery/', { waitUntil: 'networkidle2' });
+  await page.waitForSelector('.markdown-section img');
+  await tick(300);
+  await clickFirstSlide(page);
+  await page.waitForFunction(() =>
+    document.querySelector('#image-lightbox').classList.contains('active')
+  );
+  await tick(300);
+
+  const zoomViolations = (await audit()).filter((v) => v.impact === 'serious' || v.impact === 'critical');
+  assert.deepEqual(
+    zoomViolations.map((v) => `${v.id} (${v.nodes})`),
+    [],
+    `axe violations in zoom mode: ${JSON.stringify(zoomViolations)}`
+  );
+
+  // --- interactive SVG ---
+  await page.goto(siteUrl() + '#/examples/', { waitUntil: 'networkidle2' });
+  await page.waitForFunction(
+    () =>
+      Array.from(document.querySelectorAll('.markdown-section img')).some((img) =>
+        img.src.endsWith('pipeline-js.svg')
+      ),
+    { timeout: 15000 }
+  );
+  await page.evaluate(() => {
+    Array.from(document.querySelectorAll('.markdown-section img'))
+      .find((img) => img.src.endsWith('pipeline-js.svg'))
+      .click();
+  });
+  await page.waitForSelector('.lightbox-svg object');
+  await tick(600);
+
+  const svgViolations = (await audit()).filter((v) => v.impact === 'serious' || v.impact === 'critical');
+  assert.deepEqual(
+    svgViolations.map((v) => `${v.id} (${v.nodes})`),
+    [],
+    `axe violations in interactive mode: ${JSON.stringify(svgViolations)}`
+  );
+
+  await page.keyboard.press('Escape');
+  await tick(200);
+});
+
+check('groups and video slides work in the browser', async (page) => {
+  await page.goto(siteUrl() + '#/examples/', { waitUntil: 'networkidle2' });
+  await page.waitForFunction(
+    () =>
+      Array.from(document.querySelectorAll('.markdown-section img')).some(
+        (img) => img.dataset.lightboxGroup === 'group-a'
+      ),
+    { timeout: 15000 }
+  );
+  await tick(300);
+
+  // --- group navigation stays inside the group ---
+  const opened = await page.evaluate(() => {
+    const img = Array.from(document.querySelectorAll('.markdown-section img')).find(
+      (candidate) => candidate.dataset.lightboxGroup === 'group-a'
+    );
+    img.click();
+    return true;
+  });
+  assert.equal(opened, true);
+  await page.waitForFunction(() =>
+    document.querySelector('#image-lightbox').classList.contains('active')
+  );
+  await tick(300);
+
+  const counter = () =>
+    page.$eval('.lightbox-counter', (el) => ({ text: el.textContent, hidden: el.hidden }));
+  assert.deepEqual(await counter(), { text: '1 / 3', hidden: false });
+
+  for (const expected of ['2 / 3', '3 / 3', '1 / 3']) {
+    await page.click('.lightbox-next');
+    await tick(500);
+    assert.equal((await counter()).text, expected, 'group navigation wrapped incorrectly');
+  }
+  await page.keyboard.press('Escape');
+  await tick(200);
+
+  // --- video slide ---
+  const videoOpened = await page.evaluate(() => {
+    const video = document.querySelector('.markdown-section video');
+    if (!video) return false;
+    video.click();
+    return true;
+  });
+  assert.equal(videoOpened, true, 'video demo found');
+  await page.waitForSelector('.lightbox-video');
+  await tick(300);
+
+  const videoState = await page.evaluate(() => {
+    const el = document.querySelector('.lightbox-video');
+    return {
+      controls: el.controls,
+      src: el.getAttribute('src'),
+      mode: document.getElementById('image-lightbox').dataset.mode,
+      kind: document.getElementById('image-lightbox').dataset.kind,
+      downloadHidden: document.querySelector('.lightbox-download').hidden
+    };
+  });
+  assert.equal(videoState.controls, true);
+  assert.ok(videoState.src.endsWith('clip.webm'));
+  assert.equal(videoState.mode, 'media');
+  assert.equal(videoState.kind, 'video');
+  assert.equal(videoState.downloadHidden, false, 'video can be downloaded');
+
+  await page.keyboard.press('Escape');
+  await tick(300);
+  assert.equal(await page.$('.lightbox-video'), null, 'video element removed on close');
 });
 
 /* -------------------------------------------------------------------- run */

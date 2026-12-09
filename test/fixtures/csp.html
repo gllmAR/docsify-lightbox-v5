@@ -1,0 +1,32 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <title>strict CSP fixture</title>
+  <!-- served with: default-src 'self'; style-src 'self' (no 'unsafe-inline') -->
+  <link rel="stylesheet" href="/docsify-lightbox.css">
+</head>
+<body>
+  <div class="markdown-section">
+    <img id="pic" src="/images_gallery/medias/images_0.webp" alt="Strict CSP picture">
+  </div>
+
+  <script src="/docsify-lightbox.js"></script>
+  <script>
+    // Minimal Docsify stand-in: register config, then run the plugin hooks the
+    // way Docsify would, and open the slide.
+    window.$docsify = window.$docsify || {};
+    window.$docsify.lightbox = { injectStyles: false };
+
+    var hooks = { mounted: [], doneEach: [] };
+    var hook = {
+      mounted: function (fn) { hooks.mounted.push(fn); },
+      doneEach: function (fn) { hooks.doneEach.push(fn); }
+    };
+    window.$docsify.plugins.forEach(function (plugin) { plugin(hook, {}); });
+    hooks.mounted.forEach(function (fn) { fn(); });
+    hooks.doneEach.forEach(function (fn) { fn(); });
+    window.docsifyLightbox.open(0);
+  </script>
+</body>
+</html>
