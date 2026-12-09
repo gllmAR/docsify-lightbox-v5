@@ -292,6 +292,17 @@ to { transform: translate(-50%, -50%) rotate(360deg); }
   // Attributes that can carry a URL. Any other on* attribute is an event handler.
   var URL_ATTRIBUTES = ['href', 'xlink:href', 'src', 'xlink:src', 'action', 'formaction'];
 
+  // Animation elements can rewrite attributes at runtime (SMIL), which would
+  // bypass attribute sanitising: <set attributeName="href" to="javascript:...">.
+  var ANIMATION_TAGS = ['set', 'animate', 'animatecolor', 'animatemotion', 'animatetransform'];
+
+  function isDangerousAttributeName(name) {
+    var normalized = String(name || '').toLowerCase().trim();
+    if (!normalized) return false;
+    if (normalized.length > 2 && normalized.slice(0, 2) === 'on') return true;
+    return URL_ATTRIBUTES.indexOf(normalized) !== -1;
+  }
+
   function isUnsafeUrl(value) {
     // Decoded attribute values can still hide the scheme behind whitespace or
     // control characters (e.g. "java\nscript:"), so strip them before matching.
@@ -316,6 +327,14 @@ to { transform: translate(-50%, -50%) rotate(360deg); }
       var tag = (el.nodeName || '').toLowerCase();
       if (tag === 'script') {
         if (el.parentNode) el.parentNode.removeChild(el);
+        return;
+      }
+      // drop SMIL that would rewrite a URL or an event handler at runtime
+      if (ANIMATION_TAGS.indexOf(tag) !== -1) {
+        var target = el.getAttribute('attributeName') || el.getAttribute('attributename');
+        if (isDangerousAttributeName(target) && el.parentNode) {
+          el.parentNode.removeChild(el);
+        }
         return;
       }
       var attributes = Array.prototype.slice.call(el.attributes || []);

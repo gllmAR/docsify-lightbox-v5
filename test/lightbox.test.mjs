@@ -239,6 +239,20 @@ test('inline mode strips scripts, event handlers and javascript: URLs', async ()
   );
   assert.equal(env.qs('.lightbox-svg #fo-btn').hasAttribute('onclick'), false, 'foreignObject too');
 
+  // SMIL that would rewrite href/onclick is dropped, harmless animation is kept
+  assert.equal(
+    env.qs('.lightbox-svg #smil-link').querySelector('set'),
+    null,
+    'SMIL href rewriter removed'
+  );
+  assert.equal(
+    env.qs('.lightbox-svg #smil-handler').querySelector('set'),
+    null,
+    'SMIL handler rewriter removed'
+  );
+  assert.equal(env.qs('.lightbox-svg #smil-link').getAttribute('href'), '#evil');
+  assert.ok(env.qs('.lightbox-svg #legit-anim'), 'animateTransform survives');
+
   // safe links must survive
   assert.equal(
     env.qs('.lightbox-svg #ok-link').getAttribute('href'),

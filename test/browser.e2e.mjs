@@ -424,7 +424,14 @@ check('inline mode neutralises a hostile SVG in a real browser', async (page) =>
       ),
       entityHref: svg.querySelector('#js-link-3').getAttribute('href'),
       okHref: svg.querySelector('#ok-link').getAttribute('href'),
-      rootOnload: svg.hasAttribute('onload')
+      rootOnload: svg.hasAttribute('onload'),
+      smilRewriters: svg.querySelectorAll('#smil-link set, #smil-handler set').length,
+      legitAnimation: !!svg.querySelector('#legit-anim'),
+      hrefAfterSmil: (() => {
+        const link = svg.querySelector('#smil-link');
+        link.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true }));
+        return link.getAttribute('href');
+      })()
     };
   });
 
@@ -436,6 +443,9 @@ check('inline mode neutralises a hostile SVG in a real browser', async (page) =>
   assert.equal(state.xlinkHref, null);
   assert.equal(state.entityHref, null);
   assert.equal(state.okHref, 'https://docsify.js.org', 'safe links survive');
+  assert.equal(state.smilRewriters, 0, 'SMIL attribute rewriters removed');
+  assert.equal(state.legitAnimation, true, 'harmless SMIL animation kept');
+  assert.equal(state.hrefAfterSmil, '#evil', 'SMIL could not install a javascript: URL');
   assert.equal(state.pwned, null, 'no SVG handler executed in the page context');
 
   await page.keyboard.press('Escape');

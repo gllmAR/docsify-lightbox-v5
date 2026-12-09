@@ -10,10 +10,10 @@
     <meta name="description" content="An awesome docsify site for publishing some content on the web.">
 
     <!-- Core Theme (see https://docsify.js.org/#/themes) -->
-    <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/docsify@^5.0.0-rc/dist/themes/core.min.css">
+    <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/docsify@5.1.0/dist/themes/core.min.css">
 
     <!-- Core Dark - Dark Mode Only (add-on), to disable remove or comment out the below line -->
-    <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/docsify@^5.0.0-rc/dist/themes/addons/core-dark.min.css"
+    <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/docsify@5.1.0/dist/themes/addons/core-dark.min.css"
         media="(prefers-color-scheme: dark)" />
 
     <!-- Optional: load docsify-lightbox.css here to override default lightbox styles -->
@@ -75,15 +75,16 @@
     </script>
 
     <!-- Required -->
-    <script src="https://cdn.jsdelivr.net/npm/docsify@^5.0.0-rc/dist/docsify.min.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/docsify@5.1.0/dist/docsify.min.js"></script>
            <!-- Lightbox plugin script -->
     <script src="./docsify-lightbox.js"></script>
 
     <!-- Recommended -->
-    <script src="https://cdn.jsdelivr.net/npm/docsify@^5.0.0-rc/dist/plugins/search.min.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/docsify@5.1.0/dist/plugins/search.min.js"></script>
 
     <!-- Testing -->
-         <!-- Import Mermaid -->
+    <!-- docsify-mermaid@2 needs a global `window.mermaid`, provided below; the
+         module is the only place mermaid itself is loaded. -->
     <script type="module">
         import mermaid from "https://cdn.jsdelivr.net/npm/mermaid@10/dist/mermaid.esm.min.mjs";
         mermaid.initialize({
@@ -99,11 +100,11 @@
     <script src="https://gllmar.github.io/docsify-img-caption/docsify-img-caption.js"></script>
 
 
-    <script src="//unpkg.com/docsify-pagination/dist/docsify-pagination.min.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/docsify-pagination@2.10.1/dist/docsify-pagination.min.js"></script>
     <script src="https://gllmar.github.io/docsify-repo-toolbar/docsify-repo-toolbar.js"></script>
     <script src="https://gllmar.github.io/docsify-unhashtaglink/docsify-unhashtaglink.js"></script>
-    <script src="//cdn.jsdelivr.net/npm/docsify-copy-code/dist/docsify-copy-code.min.js"></script>
-    <script src="//unpkg.com/docsify-mermaid@2.0.1/dist/docsify-mermaid.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/docsify-copy-code@3.0.2/dist/docsify-copy-code.min.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/docsify-mermaid@2.0.1/dist/docsify-mermaid.js"></script>
 
  
 </body>

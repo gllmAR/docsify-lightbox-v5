@@ -32,6 +32,23 @@
     <text x="10" y="100" fill="#fff">hash</text>
   </a>
 
+  <!-- SMIL can rewrite attributes at runtime; these must be dropped -->
+  <a id="smil-link" href="#evil">
+    <text x="100" y="20" fill="#fff">smil href</text>
+    <set attributeName="href" to="javascript:window.top.__pwned = 'smil-href'" begin="0s"/>
+  </a>
+  <a id="smil-handler" href="#evil">
+    <text x="100" y="38" fill="#fff">smil handler</text>
+    <set attributeName="onclick" to="window.top.__pwned = 'smil-onclick'" begin="0s"/>
+  </a>
+
+  <!-- harmless animation must survive sanitising -->
+  <g id="legit-spin">
+    <circle cx="160" cy="20" r="8" fill="#4f7fff"/>
+    <animateTransform id="legit-anim" attributeName="transform" type="rotate"
+                      values="0 160 20;360 160 20" dur="4s" repeatCount="indefinite"/>
+  </g>
+
   <foreignObject x="100" y="40" width="90" height="60">
     <div xmlns="http://www.w3.org/1999/xhtml">
       <button id="fo-btn" onclick="window.top.__pwned = 'foreignobject'">x</button>
