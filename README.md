@@ -25,6 +25,11 @@ That's it — the default styles are injected automatically.
 - Auto-hiding controls, captions from alt text, download button
 - **Interactive SVG**: scripts, links, `<foreignObject>` HTML, SMIL and CSS animations keep working
 - **Per-image opt-out** (and opt-in) via `data-lightbox`
+- **Groups**: `data-lightbox-group="…"` scopes prev/next to a subset of images
+- **Video slides**: `<video>` elements open in the lightbox with native controls
+- **Captions** from `alt`, `<figcaption>`, `title` or `data-caption`, plus a `n / m` counter
+- Keyboard: `Esc`, `←`/`→`, `Home`/`End`, `+`/`-`/`0`, `f` (fullscreen)
+- Works under a strict Content-Security-Policy (external stylesheet option)
 - Dialog semantics: focus trap, focus restore, `aria-live` captions, `prefers-reduced-motion`
 - Responsive, mobile-tuned, no dependencies
 
@@ -140,6 +145,60 @@ Other rules:
 
 ---
 
+## Groups
+
+By default prev/next walks every slide on the page. Add a group to scope the
+navigation to a subset — useful when a page documents several separate diagrams:
+
+```html
+<img src="diagram-a.svg" data-lightbox-group="pipeline">
+<img src="diagram-b.svg" data-lightbox-group="pipeline">
+<img src="screenshot.png" data-lightbox-group="ui">
+```
+
+Images without a group form one implicit group of their own. The counter in the
+corner shows the position inside the active group (`2 / 3`).
+
+## Video and embedded slides
+
+`<video>` elements are picked up automatically and open with native controls
+(no zoom/pan, like interactive SVGs):
+
+```html
+<video src="./medias/clip.mp4" poster="./medias/poster.png" title="Demo"></video>
+```
+
+Clicking the video in the page opens it in the lightbox (like an image) — add
+`data-lightbox="off"` if you want it to keep playing inline instead.
+
+Opt out with `data-lightbox="off"`. Iframes are only picked up when they opt in,
+because an embedded map or player usually wants to stay in place:
+
+```html
+<iframe src="https://example.com/embed" data-lightbox="iframe" title="Embed"></iframe>
+```
+
+A `<video>`/`<iframe>` slide can be downloaded only in the video case; the
+download button is hidden for iframes.
+
+## Captions
+
+The caption is the first non-empty of: `alt`, the surrounding `<figure>`'s
+`<figcaption>` (as produced by `docsify-img-caption`), `title`, `data-caption`.
+The counter uses `labels.counter`.
+
+## Keyboard
+
+| Key | Action |
+|---|---|
+| `Esc` | close |
+| `←` / `→` | previous / next slide in the group |
+| `Home` / `End` | first / last slide in the group |
+| `+` / `-` | zoom in / out around the centre |
+| `0` | reset zoom |
+| `f` | toggle fullscreen |
+| `Tab` | cycle inside the dialog (focus is trapped) |
+
 ## Configuration
 
 ```html
@@ -155,13 +214,22 @@ Other rules:
       hideDelay: 1800,        // ms before controls auto-hide
       loop: true,             // wrap around at first/last image
       preloadTimeout: 10000,  // ms before giving up on a preload
+      preloadNeighbours: true,// warm the cache for the next/previous slide
+      downloadBlob: true,     // fetch bytes so `download` works cross-origin
+      injectStyles: true,     // false = load docsify-lightbox.css yourself (CSP)
+      zoomStep: 1.35,         // keyboard +/- zoom factor
       selector: '.markdown-section img',
+      videoSelector: '.markdown-section video',
+      iframeSelector: '.markdown-section iframe',
       labels: {
         dialog: 'Image viewer',
         prev: 'Previous image',
         next: 'Next image',
         close: 'Close lightbox',
-        download: 'Download image'
+        download: 'Download image',
+        counter: '{n} / {m}',
+        video: 'Video player',
+        fullscreen: 'Toggle fullscreen'
       }
     }
   };
@@ -252,15 +320,19 @@ Requires Node 22+.
 ```bash
 npm install                            # jsdom + puppeteer (dev only)
 npx puppeteer browsers install chrome  # only if npm skipped install scripts
-npm test                               # 30 jsdom tests: wiring, opt-out, SVG modes,
-                                       # sanitiser, zoom geometry, navigation
-npm run test:e2e                       # 13 Chromium checks: wheel zoom, pan, pinch,
-                                       # double-tap, swipe, <object> scripts, inline
-                                       # sanitising, opt-out, hit areas, navigation
+npm test                               # 45 jsdom tests: wiring, opt-out, groups,
+                                       # media slides, sanitiser, zoom geometry
+npm run typecheck                      # tsc --noEmit over the plugin (@ts-check)
+npm run test:e2e                       # 15 Chromium checks: gestures, <object>
+                                       # scripts, inline sanitising, CSP, axe-core
+npm run test:visual                    # 3 pixel snapshots of the render modes
+npm run test:all                       # everything
 ```
 
-`test:e2e` resolves Puppeteer from `node_modules`, `$PUPPETEER_MODULE` or a global
-install, and skips cleanly when Chromium cannot be launched. CI
+`test:e2e` / `test:visual` resolve Puppeteer from `node_modules`,
+`$PUPPETEER_MODULE` or a global install, and skip cleanly when Chromium cannot be
+launched. Visual snapshots are stored per platform in `test/__snapshots__/`; a
+missing reference is created instead of failing (`--update` rewrites them). CI
 (`.github/workflows/ci.yml`) runs the unit tests on Node 22 and 24, the browser
 suite on Chromium, checks the `npm pack` contents, and verifies that the
 generated `_sidebar.md` is committed.
@@ -291,21 +363,32 @@ Opted-out image (clicking it does nothing):
 
 <img src="./medias/vector-complex.svg" alt="Not a lightbox image" data-lightbox="off">
 
-## Known limitations & roadmap
+## Content-Security-Policy
 
-- **Strict CSS Content-Security-Policy**: the defaults are injected as a
-  `<style>` element, so `style-src` needs `'unsafe-inline'` (or a nonce/hash).
-  With a strict policy the dialog opens unstyled. The transform/zoom path is
-  already CSP-safe (CSSOM), so the planned fix is shipping the defaults as an
-  external stylesheet plus an `injectStyles: false` option.
+The defaults are normally injected as a `<style>` element, which requires
+`style-src 'unsafe-inline'` (or a nonce/hash). Under a strict policy, load the
+generated stylesheet yourself and turn injection off:
+
+```html
+<link rel="stylesheet" href="https://gllmar.github.io/docsify-lightbox-v5/docsify-lightbox.css">
+<script>
+  window.$docsify = { lightbox: { injectStyles: false } };
+</script>
+```
+
+[`docsify-lightbox.css`](./docsify-lightbox.css) is generated from the plugin
+(`npm run build:css`) and kept in sync by the test suite. Zoom/pan is applied
+through CSSOM, so it keeps working under `style-src 'self'`.
+
+## Known limitations
+
 - `inline` sanitising covers the usual vectors (scripts, `on*` handlers,
   `javascript:` URLs, SMIL attribute rewriters). It is a targeted deny-list, not
   a full HTML sanitiser — for untrusted files prefer `<img>` or `<object>`.
-- One gallery per page: `data-lightbox-group="…"` to scope prev/next to a subset
-  is not implemented yet.
-- Slides are images (and SVG). `<video>`/`<iframe>` slides are not supported.
-- `download` is ignored by browsers for cross-origin files; a blob download
-  fallback is planned.
+- Gesture handling is verified in Chromium only (CDP touch events); iOS Safari
+  is exercised manually.
+- Visual snapshots are platform-keyed; references exist for the platforms that
+  committed them.
 
 ## License
 

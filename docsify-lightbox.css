@@ -1,55 +1,275 @@
 /*
- * docsify-lightbox — optional override stylesheet
+ * docsify-lightbox — default stylesheet (GENERATED, do not edit by hand)
  *
- * The plugin injects its own defaults automatically, scoped to #image-lightbox
- * and inserted as the FIRST node of <head>. Repeat that scope (or any equal
- * selector) in your stylesheet and it wins by document order — no !important,
- * regardless of the order in which files are loaded.
+ * Source of truth: the LIGHTBOX_CSS template in docsify-lightbox.js.
+ * Regenerate with: npm run build:css
  *
- * Load this file after (or before) the plugin script:
- *   <link rel="stylesheet" href="./docsify-lightbox.css">
+ * The plugin injects these rules automatically. Load this file yourself when a
+ * Content-Security-Policy forbids inline <style> elements:
  *
- * To remove the defaults entirely and start from scratch:
- *   document.getElementById('docsify-lightbox-style')?.remove();
+ *   <link rel="stylesheet" href="/path/to/docsify-lightbox.css">
+ *   <script>window.$docsify = { lightbox: { injectStyles: false } };</script>
  *
- * Useful hooks
- *   #image-lightbox[data-mode="zoom"]        zoomable image slide
- *   #image-lightbox[data-mode="interactive"] SVG rendered as <object> / inline <svg>
- *   .lightbox-image--svg               SVG shown as an <img>
- *   .lightbox-object                   the interactive <object>
- *   .lightbox-svg                      host of the inline <svg>
- *   .lightbox-content.interactive      wrapper in interactive mode
+ * Every rule is scoped to #image-lightbox, and the injected copy is inserted as
+ * the first node of <head>; repeating a selector in your own stylesheet wins by
+ * document order, no !important needed.
  */
 
-/* --- examples (uncomment to use) ---------------------------------------- */
-
-/*
 #image-lightbox {
-  background-color: rgba(0, 0, 0, 0.95);
+  position: fixed;
+  inset: 0;
+  background-color: rgba(0, 0, 0, 0.9);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  z-index: 1000;
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 0.3s ease;
+  overscroll-behavior: contain;
 }
-
+#image-lightbox.active {
+  opacity: 1;
+  pointer-events: auto;
+}
+/* Browsers without inert support would leave the closed dialog tabbable. */
+#image-lightbox.no-inert:not(.active) {
+  visibility: hidden;
+}
+#image-lightbox .lightbox-content {
+  position: relative;
+  max-width: 92%;
+  max-height: 80%;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  transition: transform 0.3s ease;
+}
 #image-lightbox .lightbox-image {
-  border-radius: 8px;
+  max-width: 100%;
+  max-height: 75vh;
+  object-fit: contain;
+  box-shadow: 0 5px 25px rgba(0, 0, 0, 0.2);
+  border-radius: 4px;
+  transition: opacity 0.3s ease, transform 0.15s cubic-bezier(0.4, 0.0, 0.2, 1);
+  transform-origin: center;
+  touch-action: none;
+  will-change: transform;
+  cursor: zoom-in;
+  backface-visibility: hidden;
+  -webkit-backface-visibility: hidden;
 }
-
-#image-lightbox .lightbox-caption {
-  font-family: ui-monospace, SFMono-Regular, monospace;
-  letter-spacing: 0.02em;
+#image-lightbox .lightbox-image[hidden] {
+  display: none;
 }
-
-#image-lightbox .lightbox-controls {
-  bottom: 40px;
-  gap: 30px;
+#image-lightbox .lightbox-image--svg {
+  width: 80vw;
+  height: auto;
 }
-
-#image-lightbox[data-mode="interactive"] .lightbox-controls {
-  bottom: 120px;
-  opacity: 0.85;
+#image-lightbox .lightbox-image.zoomed {
+  cursor: grab;
 }
-
-#image-lightbox .lightbox-object,
-#image-lightbox .lightbox-svg {
+#image-lightbox .lightbox-image.zoomed:active, #image-lightbox .lightbox-image.panning {
+  cursor: grabbing;
+}
+#image-lightbox .lightbox-content.interactive {
+  width: 92%;
+  max-width: 92%;
+  max-height: 82%;
+}
+#image-lightbox .lightbox-object {
+  display: block;
   width: 100%;
-  height: min(80vh, 900px);
+  height: min(72vh, 820px);
+  border: 0;
+  background: transparent;
 }
-*/
+#image-lightbox .lightbox-svg {
+  display: block;
+  width: 100%;
+  max-height: 75vh;
+  min-height: 0;
+}
+#image-lightbox .lightbox-svg > svg {
+  display: block;
+  width: 100%;
+  height: auto;
+  max-height: 75vh;
+}
+#image-lightbox .lightbox-caption {
+  color: white;
+  padding: 12px 16px;
+  text-align: center;
+  font-size: 16px;
+  width: 100%;
+  max-width: 80%;
+  margin-bottom: 15px;
+  font-weight: 300;
+  opacity: 0.9;
+  transition: opacity 0.3s ease;
+  background-color: rgba(0, 0, 0, 0.5);
+  border-radius: 4px;
+  backdrop-filter: blur(5px);
+  -webkit-backdrop-filter: blur(5px);
+}
+#image-lightbox .lightbox-caption:empty {
+  display: none;
+}
+#image-lightbox .lightbox-counter {
+  position: fixed;
+  top: 18px;
+  right: 18px;
+  z-index: 1001;
+  color: white;
+  font-size: 13px;
+  font-variant-numeric: tabular-nums;
+  padding: 4px 10px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.15);
+  backdrop-filter: blur(5px);
+  -webkit-backdrop-filter: blur(5px);
+  transition: opacity 0.3s ease;
+}
+#image-lightbox .lightbox-counter[hidden],
+#image-lightbox .lightbox-counter.fade-out {
+  display: none;
+}
+#image-lightbox .lightbox-media {
+  display: block;
+  width: 100%;
+  min-height: 0;
+}
+#image-lightbox .lightbox-video,
+#image-lightbox .lightbox-frame {
+  display: block;
+  width: 100%;
+  height: min(72vh, 820px);
+  border: 0;
+  border-radius: 8px;
+  background: #000;
+  object-fit: contain;
+}
+#image-lightbox .lightbox-controls {
+  position: fixed;
+  bottom: 30px;
+  left: 0;
+  right: 0;
+  display: flex;
+  justify-content: center;
+  gap: 20px;
+  z-index: 1001;
+  transition: opacity 0.3s ease;
+  /* the empty strip must not swallow clicks meant for the backdrop */
+  pointer-events: none;
+}
+#image-lightbox .lightbox-close, #image-lightbox .lightbox-prev, #image-lightbox .lightbox-next, #image-lightbox .lightbox-download {
+  background: rgba(255, 255, 255, 0.15);
+  color: white;
+  border: none;
+  padding: 0;
+  margin: 0;
+  outline: none;
+  box-shadow: none;
+  width: 44px;
+  min-width: 0;
+  height: 44px;
+  font-size: 24px;
+  line-height: 1;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  transition: all 0.2s ease;
+  border-radius: 50%;
+  backdrop-filter: blur(5px);
+  -webkit-backdrop-filter: blur(5px);
+  text-decoration: none;
+  pointer-events: auto;
+}
+#image-lightbox .lightbox-close:hover, #image-lightbox .lightbox-prev:hover, #image-lightbox .lightbox-next:hover, #image-lightbox .lightbox-download:hover {
+  background-color: rgba(255, 255, 255, 0.25);
+  transform: scale(1.05);
+}
+#image-lightbox .lightbox-close:focus-visible, #image-lightbox .lightbox-prev:focus-visible, #image-lightbox .lightbox-next:focus-visible, #image-lightbox .lightbox-download:focus-visible {
+  outline: 2px solid #fff;
+  outline-offset: 3px;
+}
+#image-lightbox .lightbox-close:disabled, #image-lightbox .lightbox-prev:disabled, #image-lightbox .lightbox-next:disabled {
+  opacity: 0.35;
+  cursor: default;
+}
+#image-lightbox .lightbox-prev[hidden], #image-lightbox .lightbox-next[hidden], #image-lightbox .lightbox-download[hidden] {
+  display: none;
+}
+#image-lightbox .fade-out {
+  opacity: 0;
+  pointer-events: none;
+}
+/* buttons opt back in with pointer-events: auto, so they need an explicit off */
+#image-lightbox .fade-out .lightbox-close,
+#image-lightbox .fade-out .lightbox-prev,
+#image-lightbox .fade-out .lightbox-next,
+#image-lightbox .fade-out .lightbox-download {
+  pointer-events: none;
+}
+#image-lightbox .lightbox-loading {
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  transform: translate(-50%, -50%);
+  width: 40px;
+  height: 40px;
+  border: 3px solid rgba(255, 255, 255, 0.2);
+  border-radius: 50%;
+  border-top-color: white;
+  animation: spin 1s ease-in-out infinite;
+  display: none;
+  pointer-events: none;
+}
+#image-lightbox.loading .lightbox-loading {
+  display: block;
+}
+@keyframes spin {
+to { transform: translate(-50%, -50%) rotate(360deg); }
+}
+#image-lightbox .lightbox-fade {
+  opacity: 0;
+  transition: opacity 0.25s ease;
+}
+#image-lightbox .lightbox-fade-in {
+  opacity: 1;
+}
+.lightbox-thumb {
+  cursor: zoom-in;
+}
+@media (max-width: 768px) {
+  #image-lightbox .lightbox-controls {
+    bottom: 20px;
+  }
+  #image-lightbox .lightbox-close,
+  #image-lightbox .lightbox-prev,
+  #image-lightbox .lightbox-next,
+  #image-lightbox .lightbox-download {
+    width: 40px;
+    height: 40px;
+  }
+  #image-lightbox .lightbox-caption {
+    font-size: 14px;
+    padding: 8px 12px;
+    margin-bottom: 10px;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  #image-lightbox,
+  #image-lightbox .lightbox-image,
+  #image-lightbox .lightbox-caption,
+  #image-lightbox .lightbox-controls,
+  #image-lightbox .lightbox-content {
+    transition-duration: 0.01ms !important;
+    transition-delay: 0s !important;
+  }
+  #image-lightbox .lightbox-loading {
+    animation-duration: 3s;
+  }
+}

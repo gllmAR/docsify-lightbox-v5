@@ -1,6 +1,6 @@
 {
   "name": "docsify-lightbox",
-  "version": "5.1.0",
+  "version": "5.2.0",
   "description": "Self-contained lightbox plugin for Docsify with interactive SVG support and per-image opt-out",
   "main": "docsify-lightbox.js",
   "unpkg": "docsify-lightbox.js",
@@ -37,14 +37,23 @@
   "scripts": {
     "test": "node --test test/lightbox.test.mjs",
     "test:e2e": "node test/browser.e2e.mjs",
-    "pretest": "node --check docsify-lightbox.js",
+    "pretest": "node --check docsify-lightbox.js && node scripts/build-css.mjs --check",
     "prepublishOnly": "npm test",
     "test:unit": "node --test test/lightbox.test.mjs",
     "docs:sidebar": "bash docsh/10_generate_sidebar.sh",
-    "test:all": "npm test && npm run test:e2e"
+    "test:all": "npm test && npm run typecheck && npm run test:e2e && npm run test:visual",
+    "build:css": "node scripts/build-css.mjs",
+    "build:css:check": "node scripts/build-css.mjs --check",
+    "test:visual": "node test/visual.mjs",
+    "test:visual:update": "node test/visual.mjs --update",
+    "typecheck": "tsc --noEmit"
   },
   "devDependencies": {
+    "axe-core": "^4.14.1",
     "jsdom": "^31.0.1",
-    "puppeteer": "^26.0.0"
+    "pixelmatch": "^6.0.0",
+    "pngjs": "^7.0.0",
+    "puppeteer": "^26.0.0",
+    "typescript": "^5.9.3"
   }
 }

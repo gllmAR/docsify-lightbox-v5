@@ -7,6 +7,47 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [5.2.0] — 2026-12-09
+
+### Added
+
+- **Groups**: `data-lightbox-group="…"` scopes prev/next (and the counter) to a
+  subset of slides; ungrouped slides form their own group.
+- **Media slides**: `<video>` elements are picked up automatically and play with
+  native controls; `<iframe data-lightbox="iframe">` opts in. Neither takes zoom
+  or pan gestures, and their controls stay visible.
+- **Captions** fall back through `alt` → `<figcaption>` → `title` →
+  `data-caption`, and an `n / m` counter is shown for multi-slide groups.
+- **CSP support**: `docsify-lightbox.css` is generated from the plugin
+  (`npm run build:css`) and `injectStyles: false` lets strict-CSP sites load it
+  as a real stylesheet. Verified in Chromium with `style-src 'self'`.
+- **Keyboard**: `Home`/`End`, `+`/`-`/`0` (zoom), `f` (fullscreen) on top of
+  Esc and the arrow keys.
+- **Downloads**: the bytes are fetched (same-origin/CORS) and saved through a
+  blob URL, so the filename also sticks for cross-origin files.
+- **Preloading**: the neighbouring slides are warmed on open, and the lightbox
+  image uses `decoding="async"`.
+- Public API: `docsifyLightbox.version`.
+
+### Changed
+
+- `window.$docsify.lightbox` gained `videoSelector`, `iframeSelector`,
+  `injectStyles`, `preloadNeighbours`, `downloadBlob` and `zoomStep`, plus the
+  `counter`, `video` and `fullscreen` labels.
+- Non-zoom slides (interactive SVG, video, iframe) never auto-hide the controls.
+
+### Tests
+
+- 45 jsdom tests, including a layout shim so wheel/drag/double-tap/swipe run
+  through the real DOM handlers.
+- 15 Chromium checks: adds an axe-core audit of the open dialog (zoom and
+  interactive), a strict-CSP page, and the earlier gesture/sanitising coverage.
+- New `npm run test:visual`: pixel snapshots of the image, `<object>` and
+  `inline` modes (`test/__snapshots__/`, platform-keyed, `--update` to refresh).
+- New `npm run typecheck`: `tsc --noEmit` over the plugin via `// @ts-check`.
+- CI: type checking in the unit jobs, a visual-snapshot job that uploads the
+  references it generates, and `build:css --check` in `pretest`.
+
 ### Security
 
 - `inline` mode now sanitises the injected SVG: `<script>` elements, every `on*`

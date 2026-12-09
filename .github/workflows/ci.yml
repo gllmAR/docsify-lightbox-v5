@@ -32,6 +32,7 @@ jobs:
       # jsdom only — skip the ~150 MB Chromium download
       - run: PUPPETEER_SKIP_DOWNLOAD=1 npm ci
       - run: npm test
+      - run: npm run typecheck
 
   browser:
     name: browser (chromium)
@@ -50,6 +51,29 @@ jobs:
       # and drives it with Puppeteer (zoom, pan, touch, <object> scripts,
       # inline sanitising, opt-out).
       - run: npm run test:e2e
+
+  visual:
+    name: visual snapshots
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: '24'
+          cache: npm
+      - run: npm ci
+      - run: npx puppeteer browsers install chrome
+      # Snapshots are platform-keyed; a missing reference is created instead of
+      # failing, so the first run uploads Linux references as an artifact.
+      - run: npm run test:visual
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: visual-snapshots-${{ runner.os }}
+          path: test/__snapshots__
+          if-no-files-found: ignore
+          retention-days: 14
 
   generated:
     name: generated sidebar is up to date
