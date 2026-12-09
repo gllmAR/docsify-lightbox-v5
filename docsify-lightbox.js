@@ -67,8 +67,6 @@
   opacity: 0;
   pointer-events: none;
   transition: opacity 0.3s ease;
-  backdrop-filter: blur(5px);
-  -webkit-backdrop-filter: blur(5px);
   overscroll-behavior: contain;
 }
 #image-lightbox.active {
@@ -168,6 +166,8 @@
   gap: 20px;
   z-index: 1001;
   transition: opacity 0.3s ease;
+  /* the empty strip must not swallow clicks meant for the backdrop */
+  pointer-events: none;
 }
 #image-lightbox .lightbox-close, #image-lightbox .lightbox-prev, #image-lightbox .lightbox-next, #image-lightbox .lightbox-download {
   background: rgba(255, 255, 255, 0.15);
@@ -191,6 +191,7 @@
   backdrop-filter: blur(5px);
   -webkit-backdrop-filter: blur(5px);
   text-decoration: none;
+  pointer-events: auto;
 }
 #image-lightbox .lightbox-close:hover, #image-lightbox .lightbox-prev:hover, #image-lightbox .lightbox-next:hover, #image-lightbox .lightbox-download:hover {
   background-color: rgba(255, 255, 255, 0.25);
@@ -209,6 +210,14 @@
 }
 #image-lightbox .fade-out {
   opacity: 0;
+  pointer-events: none;
+}
+/* buttons opt back in with pointer-events: auto, so they need an explicit off */
+#image-lightbox .fade-out .lightbox-close,
+#image-lightbox .fade-out .lightbox-prev,
+#image-lightbox .fade-out .lightbox-next,
+#image-lightbox .fade-out .lightbox-download {
+  pointer-events: none;
 }
 #image-lightbox .lightbox-loading {
   position: absolute;
@@ -536,11 +545,26 @@ to { transform: translate(-50%, -50%) rotate(360deg); }
       if (!els.controls) return;
       els.controls.classList.remove('fade-out');
       els.caption.classList.remove('fade-out');
+
+      // An <object> swallows pointer events, so we cannot see the user moving
+      // over the diagram: keep the controls available instead of guessing.
+      if (mode === MODE_INTERACTIVE) return;
+
       hideTimer = setTimeout(function () {
         if (!isActive()) return;
         els.controls.classList.add('fade-out');
         els.caption.classList.add('fade-out');
       }, cfg.hideDelay);
+    }
+
+    // mousemove fires dozens of times per second; coalesce to one call/frame.
+    var controlsRaf = null;
+    function showControlsSoon() {
+      if (controlsRaf !== null) return;
+      controlsRaf = window.requestAnimationFrame(function () {
+        controlsRaf = null;
+        showControls();
+      });
     }
 
     function toggleNav(show) {
@@ -1040,7 +1064,7 @@ to { transform: translate(-50%, -50%) rotate(360deg); }
         g.lastY = e.clientY;
         clampTranslate();
         applyTransform(false);
-        showControls();
+        showControlsSoon();
       }, { passive: true });
 
       window.addEventListener('mouseup', function () {
@@ -1051,9 +1075,8 @@ to { transform: translate(-50%, -50%) rotate(360deg); }
         applyTransform(true);
       }, { passive: true });
 
-      // auto-hiding controls
-      els.root.addEventListener('mousemove', showControls, { passive: true });
-      els.root.addEventListener('touchstart', showControls, { passive: true });
+      // auto-hiding controls (touchstart already goes through onTouchStart)
+      els.root.addEventListener('mousemove', showControlsSoon, { passive: true });
 
       // click handling
       els.root.addEventListener('click', function (e) {

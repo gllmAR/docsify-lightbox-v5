@@ -106,6 +106,9 @@ test('registers one accessible dialog and injects zero-specificity styles', () =
   assert.match(style.textContent, /#image-lightbox \{/);
   assert.match(style.textContent, /#image-lightbox \.lightbox-prev/);
   assert.doesNotMatch(style.textContent, /:where\(/);
+  // faded-out controls must not keep a phantom hit area (hand cursor + clicks)
+  assert.match(style.textContent, /\.fade-out \{[^}]*pointer-events: none/);
+  assert.match(style.textContent, /\.lightbox-controls \{[^}]*pointer-events: none/);
 });
 
 test('styles are injected only once', () => {

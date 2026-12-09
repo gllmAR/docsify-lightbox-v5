@@ -82,6 +82,16 @@ const scaleOf = (page) =>
     return m ? parseFloat(m[1].split(',')[0]) : 1;
   });
 
+// Click the first *eligible* slide. Never "the first <img> on the page": that
+// could be a badge or a linked image, which the plugin intentionally skips.
+const clickFirstSlide = (page) =>
+  page.evaluate(() => {
+    const items = window.docsifyLightbox.items();
+    if (!items.length) return false;
+    items[0].el.click();
+    return true;
+  });
+
 const waitFor = async (page, fn, timeout = 5000) => {
   const start = Date.now();
   for (;;) {
@@ -98,7 +108,7 @@ check('lightbox mounts and stays closed', async (page) => {
 });
 
 check('clicking a markdown image opens it and closes with Escape', async (page) => {
-  await page.evaluate(() => document.querySelector('.markdown-section img').click());
+  assert.equal(await clickFirstSlide(page), true, 'at least one eligible slide');
   await page.waitForFunction(() =>
     document.querySelector('#image-lightbox').classList.contains('active')
   );
@@ -126,7 +136,7 @@ check('clicking a markdown image opens it and closes with Escape', async (page) 
 });
 
 check('wheel over the image zooms, and zoom anchors under the cursor', async (page) => {
-  await page.evaluate(() => document.querySelector('.markdown-section img').click());
+  await clickFirstSlide(page);
   await tick(200);
 
   const box = await page.$eval('.lightbox-image', (img) => {
@@ -306,14 +316,90 @@ check('examples page: ad-hoc docsifyLightbox.open({src}) works', async (page) =>
   await tick(200);
 });
 
+check('auto-hidden controls stop stealing cursor and clicks', async (page) => {
+  await page.goto(page.url().split('#')[0] + '#/images_gallery/', { waitUntil: 'networkidle2' });
+  await page.waitForSelector('.markdown-section img');
+  await tick(300);
+  await clickFirstSlide(page);
+  await page.waitForFunction(() =>
+    document.querySelector('#image-lightbox').classList.contains('active')
+  );
+
+  // wait past hideDelay (1800ms) so the controls fade out
+  await tick(2300);
+  const hidden = await page.evaluate(() => {
+    const controls = document.querySelector('.lightbox-controls');
+    const close = document.querySelector('.lightbox-close');
+    const rect = close.getBoundingClientRect();
+    const under = document.elementFromPoint(rect.left + rect.width / 2, rect.top + rect.height / 2);
+    return {
+      faded: controls.classList.contains('fade-out'),
+      opacity: getComputedStyle(controls).opacity,
+      closePointer: getComputedStyle(close).pointerEvents,
+      underPointer: under ? under.className : null,
+      cursor: under ? getComputedStyle(under).cursor : null
+    };
+  });
+  assert.equal(hidden.faded, true, 'controls should fade out');
+  assert.equal(hidden.opacity, '0');
+  assert.equal(hidden.closePointer, 'none', 'faded button must not be hit-testable');
+  assert.match(
+    String(hidden.underPointer),
+    /^lightbox(\s|$)/,
+    `pointer must reach the backdrop, got ${hidden.underPointer}`
+  );
+  assert.notEqual(hidden.cursor, 'pointer', 'no phantom hand cursor');
+
+  // clicking the empty control strip is a backdrop click -> closes
+  const box = await page.$eval('.lightbox-controls', (el) => el.getBoundingClientRect().toJSON());
+  await page.mouse.click(box.x + 60, box.y + box.height / 2);
+  await tick(250);
+  assert.equal(
+    await page.$eval('#image-lightbox', (el) => el.classList.contains('active')),
+    false,
+    'backdrop click through the strip should close'
+  );
+});
+
+check('interactive SVG keeps its controls visible (no pointer signal inside <object>)', async (page) => {
+  await page.goto(page.url().split('#')[0] + '#/examples/', { waitUntil: 'networkidle2' });
+  await page.waitForSelector('.markdown-section img');
+  await tick(300);
+  await page.evaluate(() => {
+    Array.from(document.querySelectorAll('.markdown-section img'))
+      .find((img) => img.src.endsWith('pipeline-js.svg'))
+      .click();
+  });
+  await page.waitForSelector('.lightbox-svg object');
+  await tick(2400);
+  const state = await page.evaluate(() => {
+    const controls = document.querySelector('.lightbox-controls');
+    const close = document.querySelector('.lightbox-close');
+    const rect = close.getBoundingClientRect();
+    const under = document.elementFromPoint(rect.left + rect.width / 2, rect.top + rect.height / 2);
+    return {
+      faded: controls.classList.contains('fade-out'),
+      opacity: getComputedStyle(controls).opacity,
+      underPointer: under ? under.className : null,
+      cursor: under ? getComputedStyle(under).cursor : null
+    };
+  });
+  assert.equal(state.faded, false, 'controls stay visible in interactive mode');
+  assert.equal(state.opacity, '1');
+  assert.equal(state.underPointer, 'lightbox-close');
+  assert.equal(state.cursor, 'pointer', 'the visible button shows the hand cursor');
+  await page.keyboard.press('Escape');
+  await tick(200);
+});
+
 check('gallery: one Next click advances exactly one image', async (page) => {
   await page.goto(page.url().split('#')[0] + '#/images_gallery/', { waitUntil: 'networkidle2' });
   await page.waitForSelector('.markdown-section img');
   await tick(300);
 
   // Expected order comes from the DOM (the gallery is sorted lexicographically).
-  const order = await page.$$eval('.markdown-section img', (imgs) =>
-    imgs.map((img) => img.src)
+  const order = await page.evaluate(() =>
+    window.docsifyLightbox.items().map((item) => item.src)
   );
   assert.ok(order.length > 3);
   // docsify-img-grid clones every image into a wrapper: clicks must still work
@@ -324,7 +410,7 @@ check('gallery: one Next click advances exactly one image', async (page) => {
     'gallery images are grid clones'
   );
 
-  await page.evaluate(() => document.querySelector('.markdown-section img').click());
+  await clickFirstSlide(page);
   await page.waitForFunction(() =>
     document.querySelector('#image-lightbox').classList.contains('active')
   );
@@ -349,6 +435,7 @@ const port = await new Promise((resolve) => {
 
 const browser = await puppeteer.launch({
   headless: true,
+  protocolTimeout: 120000,
   args: ['--no-sandbox', '--disable-dev-shm-usage']
 });
 
