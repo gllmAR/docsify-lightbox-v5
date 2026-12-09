@@ -52,7 +52,7 @@ syntax cannot carry attributes.
 |---|---|---|---|---|---|---|
 | *(none)* / `zoom` | `<img>` | – | – | – | – | zoom + pan |
 | `interactive` / `object` / `iframe` / `svg` | `<object type="image/svg+xml">` | ✅ | ✅ | ✅ | ❌ (isolated) | best fidelity |
-| `inline` | inline `<svg>` | ❌ (stripped) | ✅ | ✅ | ✅ | inherits your theme |
+| `inline` | inline `<svg>` | ❌ (stripped + sanitised) | ✅ | ✅ | ✅ | inherits your theme |
 
 `svgMode` in the config sets the default renderer for `interactive`; `inline`
 always wins when used explicitly.
@@ -62,11 +62,16 @@ always wins when used explicitly.
 - **`object` (default)** — full interactivity. The SVG is a separate document:
   its own scripts run, its IDs/CSS cannot clash with the page, and page CSS does
   not leak in. Good for D3/Cytoscape/plotly exports, dashboards, SMIL animation.
-- **`inline`** — the file is fetched, `<script>` elements are removed, and the
-  `<svg>` is injected into the page. Use this when the diagram should inherit
-  your docsify theme (CSS variables, dark mode) and when you want keyboard
-  shortcuts (Esc / ← / →) to keep working while the diagram has focus. No
-  JavaScript from the SVG is executed.
+- **`inline`** — the file is fetched, sanitised, and the `<svg>` is injected
+  into the page. Use this when the diagram should inherit your docsify theme
+  (CSS variables, dark mode) and when you want keyboard shortcuts (Esc / ← / →)
+  to keep working while the diagram has focus.
+
+  Because the markup lands in your document (unlike `<object>`, it is *not*
+  isolated), the sanitiser removes `<script>` elements, every `on*` event
+  attribute and `javascript:`/`vbscript:`/`data:text/html` URLs; safe links and
+  `#anchors` are kept. So `inline` gives you CSS animation, hover/focus styles,
+  links and `<foreignObject>` HTML — but no JavaScript.
 
 ### Behaviour in interactive mode
 
@@ -105,7 +110,8 @@ Interactive slides are sized `92% × min(72vh, 820px)` by default; override
   shortcuts (Esc, ←/→) do not reach the lightbox — click the backdrop or use the
   buttons. Prefer `inline` if that matters.
 - Scripts inside an `<object>` run **same-origin or cross-origin**. Only point it
-  at SVG files you control.
+  at SVG files you control. If scripts are not needed, prefer `inline`: its
+  markup is sanitised before it reaches your page.
 - `inline` mode requires `fetch()` and a same-origin (or CORS-enabled) file; if
   either fails it falls back to a normal zoomable `<img>` automatically.
 
@@ -161,6 +167,21 @@ Other rules:
   };
 </script>
 ```
+
+## Sanitising (inline mode)
+
+`inline` is the only mode that puts foreign markup in your document, so it is
+the only one that sanitises. Removed:
+
+- `<script>` elements (they would be inert anyway, but they are dropped)
+- every `on*` attribute — `onclick`, `onload`, `onmouseover`, SMIL handlers, and
+  the same inside `<foreignObject>`
+- `href`/`xlink:href`/`src` values using `javascript:`, `vbscript:` or
+  `data:text/html` (entity- and whitespace-obfuscated variants are normalised
+  first)
+
+Kept: relative/absolute links, `#fragment` links, `<use>`, `<image>`, CSS, SMIL
+timing, `<foreignObject>` HTML.
 
 ## Programmatic API
 
@@ -226,15 +247,22 @@ override examples.
 
 ## Development
 
+Requires Node 20+.
+
 ```bash
-npm install         # jsdom, dev only
-npm test            # 21 unit/smoke tests: wiring, opt-out, interactive SVG, navigation
-npm run test:e2e    # 7 real-browser checks (Puppeteer): zoom, pan, <object> script
-                    # execution, inline injection, opt-out, single-step navigation
+npm install                            # jsdom + puppeteer (dev only)
+npx puppeteer browsers install chrome  # only if npm skipped install scripts
+npm test                               # 30 jsdom tests: wiring, opt-out, SVG modes,
+                                       # sanitiser, zoom geometry, navigation
+npm run test:e2e                       # 13 Chromium checks: wheel zoom, pan, pinch,
+                                       # double-tap, swipe, <object> scripts, inline
+                                       # sanitising, opt-out, hit areas, navigation
 ```
 
-`test:e2e` needs Puppeteer; it uses a local install, `$PUPPETEER_MODULE`, or the
-global Homebrew mermaid-cli copy, and skips cleanly when none is found.
+`test:e2e` resolves Puppeteer from `node_modules`, `$PUPPETEER_MODULE` or a global
+install, and skips cleanly when Chromium cannot be launched. CI
+(`.github/workflows/ci.yml`) runs the unit tests on Node 20 and 22, the browser
+suite on Chromium, and verifies the generated `_sidebar.md` is committed.
 
 ## Demo
 

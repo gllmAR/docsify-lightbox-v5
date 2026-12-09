@@ -7,6 +7,35 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Security
+
+- `inline` mode now sanitises the injected SVG: `<script>` elements, every `on*`
+  attribute (including inside `<foreignObject>`) and `javascript:`/`vbscript:`/
+  `data:text/html` URLs are removed, with entity/whitespace-obfuscated schemes
+  normalised first. Previously only `<script>` was stripped, so an inline SVG
+  could run handlers with the page's privileges. `<object>` mode is unchanged
+  and remains isolated by design.
+
+### Added
+
+- `window.docsifyLightbox.geometry` — pure zoom/pan maths (`zoomStateAt`,
+  `clampScale`, `clampOffset`, `contentPointAt`), marked internal, so the
+  anchoring/clamping behaviour is unit-tested without a layout engine.
+
+### Fixed
+
+- Pinch and wheel zoom could throw `Maximum call stack size exceeded` after the
+  geometry refactor: the in-factory `clampScale` wrapper shadowed the pure
+  helper and called itself. Caught by the new touch e2e check.
+- The browser harness now fails a check when the page raised an uncaught
+  exception, instead of reporting "the feature did nothing".
+
+### Tests
+
+- 30 jsdom tests (added sanitiser + six geometry cases) and 13 Chromium checks
+  (added hostile-SVG neutralisation and CDP touch gestures: pinch in/out,
+  double-tap, swipe navigation).
+
 ## [5.1.0] — 2026-12-08
 
 First version with automated tests, interactive SVG support and per-image opt-out.
