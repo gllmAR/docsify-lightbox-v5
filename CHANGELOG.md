@@ -24,11 +24,26 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- SMIL could smuggle a `javascript:` URL or an event handler past the inline
+  sanitiser: `<set attributeName="href" to="javascript:…">` is applied at runtime
+  and only static attributes were inspected. Animation elements that target a
+  URL or an `on*` attribute are now dropped (harmless animation is kept).
 - Pinch and wheel zoom could throw `Maximum call stack size exceeded` after the
   geometry refactor: the in-factory `clampScale` wrapper shadowed the pure
   helper and called itself. Caught by the new touch e2e check.
 - The browser harness now fails a check when the page raised an uncaught
   exception, instead of reporting "the feature did nothing".
+
+### Changed
+
+- Demo site pinned to the stable Docsify `5.1.0` (was `^5.0.0-rc`) and to exact
+  plugin versions; the browser suite now also proves the plugin on 5.1.0.
+- CI: `permissions: contents: read`, per-job timeouts, a `package contents` job
+  (`npm pack` must ship the runtime files and no dev files) and a job that
+  rejects a release tag that does not match `package.json`.
+- Added `SECURITY.md` (trust model per render mode), `.editorconfig` and
+  Dependabot updates for npm and GitHub Actions.
+- New npm scripts: `docs:sidebar` (regenerates `_sidebar.md`) and `test:all`.
 
 ### Tests
 

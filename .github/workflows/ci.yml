@@ -3,8 +3,12 @@ name: CI
 on:
   push:
     branches: [main]
+    tags: ['v*']
   pull_request:
   workflow_dispatch:
+
+permissions:
+  contents: read
 
 concurrency:
   group: ci-${{ github.ref }}
@@ -14,6 +18,7 @@ jobs:
   unit:
     name: unit (node ${{ matrix.node }})
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     strategy:
       fail-fast: false
       matrix:
@@ -26,11 +31,12 @@ jobs:
           cache: npm
       # jsdom only — skip the ~150 MB Chromium download
       - run: PUPPETEER_SKIP_DOWNLOAD=1 npm ci
-      - run: npm test          # unit only: node --test test/lightbox.test.mjs
+      - run: npm test
 
   browser:
     name: browser (chromium)
     runs-on: ubuntu-latest
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -41,12 +47,14 @@ jobs:
       # npm may skip package install scripts; fetch Chromium explicitly.
       - run: npx puppeteer browsers install chrome
       # The e2e suite serves the repo, loads the Docsify demo site from the CDN
-      # and drives it with Puppeteer (zoom, pan, <object> scripts, opt-out).
+      # and drives it with Puppeteer (zoom, pan, touch, <object> scripts,
+      # inline sanitising, opt-out).
       - run: npm run test:e2e
 
   generated:
     name: generated sidebar is up to date
     runs-on: ubuntu-latest
+    timeout-minutes: 5
     steps:
       - uses: actions/checkout@v4
         with:
@@ -55,6 +63,63 @@ jobs:
       - name: Verify _sidebar.md is committed
         run: |
           if ! git diff --exit-code -- _sidebar.md; then
-            echo "::error::_sidebar.md is out of date — run 'bash docsh/10_generate_sidebar.sh' and commit."
+            echo "::error::_sidebar.md is out of date — run 'npm run docs:sidebar' and commit."
             exit 1
           fi
+
+  package:
+    name: package contents
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+      - run: PUPPETEER_SKIP_DOWNLOAD=1 npm ci
+      - name: npm pack ships the runtime files and no dev files
+        run: |
+          npm pack --dry-run --json > pack.json
+          node -e '
+            const packed = require("./pack.json")[0].files.map((f) => f.path);
+            const required = [
+              "docsify-lightbox.js",
+              "docsify-lightbox.css",
+              "README.md",
+              "CHANGELOG.md",
+              "LICENSE"
+            ];
+            const missing = required.filter((f) => !packed.includes(f));
+            const leaked = packed.filter(
+              (f) => f.startsWith("test/") || f.startsWith("examples/") || f.startsWith("medias/")
+            );
+            if (missing.length) {
+              console.error("missing from tarball:", missing.join(", "));
+              process.exit(1);
+            }
+            if (leaked.length) {
+              console.error("dev files leaked into tarball:", leaked.join(", "));
+              process.exit(1);
+            }
+            console.log("package ok (" + packed.length + " files)");
+          '
+
+  release-tag:
+    name: tag matches package.json
+    if: startsWith(github.ref, 'refs/tags/v')
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - name: Compare tag with package.json version
+        run: |
+          node -e '
+            const tag = process.env.GITHUB_REF_NAME;
+            const expected = "v" + require("./package.json").version;
+            if (tag !== expected) {
+              console.error(`::error::tag ${tag} does not match package.json (${expected})`);
+              process.exit(1);
+            }
+            console.log("tag ok:", tag);
+          '

@@ -290,6 +290,22 @@ Opted-out image (clicking it does nothing):
 
 <img src="./medias/vector-complex.svg" alt="Not a lightbox image" data-lightbox="off">
 
+## Known limitations & roadmap
+
+- **Strict CSS Content-Security-Policy**: the defaults are injected as a
+  `<style>` element, so `style-src` needs `'unsafe-inline'` (or a nonce/hash).
+  With a strict policy the dialog opens unstyled. The transform/zoom path is
+  already CSP-safe (CSSOM), so the planned fix is shipping the defaults as an
+  external stylesheet plus an `injectStyles: false` option.
+- `inline` sanitising covers the usual vectors (scripts, `on*` handlers,
+  `javascript:` URLs, SMIL attribute rewriters). It is a targeted deny-list, not
+  a full HTML sanitiser — for untrusted files prefer `<img>` or `<object>`.
+- One gallery per page: `data-lightbox-group="…"` to scope prev/next to a subset
+  is not implemented yet.
+- Slides are images (and SVG). `<video>`/`<iframe>` slides are not supported.
+- `download` is ignored by browsers for cross-origin files; a blob download
+  fallback is planned.
+
 ## License
 
 [MIT](./LICENSE). See [CHANGELOG.md](./CHANGELOG.md) for release notes.
