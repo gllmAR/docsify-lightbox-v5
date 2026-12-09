@@ -289,6 +289,111 @@ to { transform: translate(-50%, -50%) rotate(360deg); }
     return clean.slice(-4) === '.svg' || /^data:image\/svg\+xml/.test(String(url).toLowerCase());
   }
 
+  // Attributes that can carry a URL. Any other on* attribute is an event handler.
+  var URL_ATTRIBUTES = ['href', 'xlink:href', 'src', 'xlink:src', 'action', 'formaction'];
+
+  function isUnsafeUrl(value) {
+    // Decoded attribute values can still hide the scheme behind whitespace or
+    // control characters (e.g. "java\nscript:"), so strip them before matching.
+    var normalized = String(value).replace(/[\u0000-\u0020]+/g, '').toLowerCase();
+    return normalized.indexOf('javascript:') === 0 ||
+      normalized.indexOf('vbscript:') === 0 ||
+      normalized.indexOf('data:text/html') === 0;
+  }
+
+  /**
+   * Inline SVGs are injected into the *page* document, so unlike <object> they
+   * are not isolated: event-handler attributes and javascript: URLs would run
+   * with the page's privileges. Scripts are already inert when inserted via the
+   * DOM, but inline handlers do fire, so strip both.
+   *
+   * Only used for `inline` mode; <object> keeps full interactivity on purpose.
+   */
+  function sanitizeSvg(root) {
+    var nodes = [root].concat(Array.prototype.slice.call(root.querySelectorAll('*')));
+
+    nodes.forEach(function (el) {
+      var tag = (el.nodeName || '').toLowerCase();
+      if (tag === 'script') {
+        if (el.parentNode) el.parentNode.removeChild(el);
+        return;
+      }
+      var attributes = Array.prototype.slice.call(el.attributes || []);
+      attributes.forEach(function (attr) {
+        var name = attr.name.toLowerCase();
+        if (name.length > 2 && name.slice(0, 2) === 'on') {
+          el.removeAttribute(attr.name);
+        } else if (URL_ATTRIBUTES.indexOf(name) !== -1 && isUnsafeUrl(attr.value)) {
+          el.removeAttribute(attr.name);
+        }
+      });
+    });
+
+    return root;
+  }
+
+  /* ---------------------------------------------------------- geometry ---
+   * Pure functions, no DOM access: the zoom/pan maths is the easiest thing to
+   * get wrong and the hardest to assert in a layout-less environment, so it
+   * lives here and is unit-tested directly (window.docsifyLightbox.geometry).
+   */
+
+  var MIN_SCALE = 1;
+  var GEOM_EPS = 0.01;
+
+  function clampScaleTo(value, min, max) {
+    if (!isFinite(value)) return min;
+    return Math.min(max, Math.max(min, value));
+  }
+
+  // Largest allowed pan offset for a scale, given the untransformed box size.
+  function maxOffset(scale, size, min) {
+    if (scale <= min + GEOM_EPS) return 0;
+    return (scale - 1) * size / 2;
+  }
+
+  function clampOffset(value, scale, size, min) {
+    var limit = maxOffset(scale, size, min);
+    if (limit === 0) return 0;
+    return Math.min(limit, Math.max(-limit, value));
+  }
+
+  /** Content-space point currently rendered under a screen point. */
+  function contentPointAt(state, center, point) {
+    return {
+      x: (point.x - center.x - state.tx) / state.scale,
+      y: (point.y - center.y - state.ty) / state.scale
+    };
+  }
+
+  /**
+   * Zoom to `requestedScale` keeping the content under `point` stationary.
+   *
+   * transform is `translate(t) scale(s)` about the layout centre C, so a screen
+   * point p maps to base-space v = (p - C - t) / s and must satisfy
+   * p = C + t' + s' * v  =>  t' = p - C - s' * v.
+   *
+   * @param {{scale:number, tx:number, ty:number}} state
+   * @param {{x:number, y:number}} center  untransformed layout centre (screen)
+   * @param {{width:number, height:number}} size  untransformed layout box
+   * @param {{x:number, y:number}} point   screen point to keep fixed
+   * @param {number} requestedScale
+   * @param {{min:number, max:number}} limits
+   * @returns {{scale:number, tx:number, ty:number}} new state (input untouched)
+   */
+  function zoomStateAt(state, center, size, point, requestedScale, limits) {
+    var min = limits.min;
+    var scale = clampScaleTo(requestedScale, min, limits.max);
+    if (scale <= min + GEOM_EPS) return { scale: min, tx: 0, ty: 0 };
+
+    var v = contentPointAt(state, center, point);
+    return {
+      scale: scale,
+      tx: clampOffset(point.x - center.x - scale * v.x, scale, size.width, min),
+      ty: clampOffset(point.y - center.y - scale * v.y, scale, size.height, min)
+    };
+  }
+
   function distance(a, b) {
     var dx = a.x - b.x;
     var dy = a.y - b.y;
@@ -465,49 +570,41 @@ to { transform: translate(-50%, -50%) rotate(360deg); }
       els.img.classList.toggle('zoomed', scale > 1 + EPS);
     }
 
+    function scaleLimits() {
+      return { min: MIN_SCALE, max: cfg.maxScale };
+    }
+
     function clampScale(value) {
-      return clamp(value, 1, cfg.maxScale);
+      return clampScaleTo(value, MIN_SCALE, cfg.maxScale);
     }
 
     // NOTE: layout box of the <img> is used (offset*), never the transformed
     // rect, so panning limits stay stable while zooming.
     function clampTranslate() {
-      if (scale <= 1 + EPS) {
-        tx = 0;
-        ty = 0;
-        return;
-      }
-      var maxX = (scale - 1) * els.img.offsetWidth / 2;
-      var maxY = (scale - 1) * els.img.offsetHeight / 2;
-      tx = clamp(tx, -maxX, maxX);
-      ty = clamp(ty, -maxY, maxY);
+      tx = clampOffset(tx, scale, els.img.offsetWidth, MIN_SCALE);
+      ty = clampOffset(ty, scale, els.img.offsetHeight, MIN_SCALE);
     }
 
-    /**
-     * Zoom keeping the content point under (px, py) stationary.
-     *
-     * transform is `translate(t) scale(s)` around the element centre C, so a
-     * screen point p maps to base-space v = (p - C - t) / s and must satisfy
-     * p = C + t' + s' * v  =>  t' = p - C - s' * v.
-     */
     function zoomAt(px, py, nextScale, animate) {
       if (!els.img || mode !== MODE_ZOOM) return;
+      // The layout centre C is the rect centre minus the applied translation.
       var rect = els.img.getBoundingClientRect();
-      var centerX = rect.left + rect.width / 2 - tx;
-      var centerY = rect.top + rect.height / 2 - ty;
-      var vx = (px - centerX - tx) / scale;
-      var vy = (py - centerY - ty) / scale;
-
-      scale = clampScale(nextScale);
-      if (scale <= 1 + EPS) {
-        scale = 1;
-        tx = 0;
-        ty = 0;
-      } else {
-        tx = px - centerX - scale * vx;
-        ty = py - centerY - scale * vy;
-        clampTranslate();
-      }
+      var center = {
+        x: rect.left + rect.width / 2 - tx,
+        y: rect.top + rect.height / 2 - ty
+      };
+      var size = { width: els.img.offsetWidth, height: els.img.offsetHeight };
+      var next = zoomStateAt(
+        { scale: scale, tx: tx, ty: ty },
+        center,
+        size,
+        { x: px, y: py },
+        nextScale,
+        scaleLimits()
+      );
+      scale = next.scale;
+      tx = next.tx;
+      ty = next.ty;
       applyTransform(animate !== false);
     }
 
@@ -767,11 +864,7 @@ to { transform: translate(-50%, -50%) rotate(360deg); }
           if (!root || root.nodeName.toLowerCase() !== 'svg') {
             throw new Error('not an SVG document');
           }
-          // remove script nodes (they would not execute anyway) and event attrs
-          Array.prototype.forEach.call(root.querySelectorAll('script'), function (node) {
-            node.parentNode.removeChild(node);
-          });
-          var imported = document.importNode(root, true);
+          var imported = document.importNode(sanitizeSvg(root), true);
           els.svgHost.replaceChildren(imported);
           els.root.classList.remove('loading');
         })
@@ -1260,6 +1353,14 @@ to { transform: translate(-50%, -50%) rotate(360deg); }
     },
     items: function () {
       return typeof lightboxPlugin.items === 'function' ? lightboxPlugin.items() : [];
+    },
+    // Internal: pure geometry, exposed for tests. May change in a minor release.
+    geometry: {
+      zoomStateAt: zoomStateAt,
+      clampScale: clampScaleTo,
+      clampOffset: clampOffset,
+      contentPointAt: contentPointAt,
+      minScale: MIN_SCALE
     }
   };
 })();

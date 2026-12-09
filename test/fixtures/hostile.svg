@@ -1,0 +1,40 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!--
+  Fixture for the inline-mode sanitiser tests. Everything dangerous in here must
+  be neutralised when the lightbox injects the file into the page document.
+  Opened as <object> it would legitimately run (that mode is isolated on purpose),
+  so this file is only ever used with data-lightbox="inline".
+-->
+<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink"
+     viewBox="0 0 200 120" onload="window.top.__pwned = 'svg-onload'">
+  <title>Hostile fixture</title>
+  <desc>Contains scripts, inline handlers and javascript: URLs.</desc>
+
+  <script>window.top.__pwned = 'script-tag';</script>
+
+  <rect id="evil" width="200" height="120" fill="#333"
+        onclick="window.top.__pwned = 'onclick'"
+        onmouseover="window.top.__pwned = 'onmouseover'"/>
+
+  <a id="js-link" href="javascript:window.top.__pwned = 'js-href'">
+    <text x="10" y="20" fill="#fff">js</text>
+  </a>
+  <a id="js-link-2" xlink:href="javascript:window.top.__pwned = 'xlink-href'">
+    <text x="10" y="40" fill="#fff">xlink</text>
+  </a>
+  <a id="js-link-3" href="java&#115;cript:window.top.__pwned = 'entity'">
+    <text x="10" y="60" fill="#fff">entity</text>
+  </a>
+  <a id="ok-link" href="https://docsify.js.org" target="_blank">
+    <text x="10" y="80" fill="#fff">ok</text>
+  </a>
+  <a id="hash-link" href="#evil">
+    <text x="10" y="100" fill="#fff">hash</text>
+  </a>
+
+  <foreignObject x="100" y="40" width="90" height="60">
+    <div xmlns="http://www.w3.org/1999/xhtml">
+      <button id="fo-btn" onclick="window.top.__pwned = 'foreignobject'">x</button>
+    </div>
+  </foreignObject>
+</svg>

@@ -392,6 +392,56 @@ check('interactive SVG keeps its controls visible (no pointer signal inside <obj
   await tick(200);
 });
 
+check('inline mode neutralises a hostile SVG in a real browser', async (page) => {
+  await page.goto(page.url().split('#')[0] + '#/examples/', { waitUntil: 'networkidle2' });
+  await page.evaluate(() => { window.__pwned = null; });
+
+  const opened = await page.evaluate(() =>
+    window.docsifyLightbox.open({
+      src: '/test/fixtures/hostile.svg',
+      alt: 'hostile',
+      mode: 'inline'
+    })
+  );
+  assert.equal(opened, true);
+  assert.equal(await waitFor(page, () => !!document.querySelector('.lightbox-svg > svg')), true);
+  await tick(200);
+
+  const state = await page.evaluate(() => {
+    const svg = document.querySelector('.lightbox-svg > svg');
+    const evil = svg.querySelector('#evil');
+    // a real click must not reach a handler
+    evil.dispatchEvent(new MouseEvent('click', { bubbles: true }));
+    evil.dispatchEvent(new MouseEvent('mouseover', { bubbles: true }));
+    return {
+      pwned: window.__pwned,
+      scripts: svg.querySelectorAll('script').length,
+      onclick: evil.hasAttribute('onclick'),
+      onmouseover: evil.hasAttribute('onmouseover'),
+      jsHref: svg.querySelector('#js-link').getAttribute('href'),
+      xlinkHref: svg.querySelector('#js-link-2').getAttributeNS(
+        'http://www.w3.org/1999/xlink', 'href'
+      ),
+      entityHref: svg.querySelector('#js-link-3').getAttribute('href'),
+      okHref: svg.querySelector('#ok-link').getAttribute('href'),
+      rootOnload: svg.hasAttribute('onload')
+    };
+  });
+
+  assert.equal(state.scripts, 0, 'no <script> survives');
+  assert.equal(state.rootOnload, false);
+  assert.equal(state.onclick, false);
+  assert.equal(state.onmouseover, false);
+  assert.equal(state.jsHref, null);
+  assert.equal(state.xlinkHref, null);
+  assert.equal(state.entityHref, null);
+  assert.equal(state.okHref, 'https://docsify.js.org', 'safe links survive');
+  assert.equal(state.pwned, null, 'no SVG handler executed in the page context');
+
+  await page.keyboard.press('Escape');
+  await tick(200);
+});
+
 check('gallery: one Next click advances exactly one image', async (page) => {
   await page.goto(page.url().split('#')[0] + '#/images_gallery/', { waitUntil: 'networkidle2' });
   await page.waitForSelector('.markdown-section img');
@@ -427,6 +477,89 @@ check('gallery: one Next click advances exactly one image', async (page) => {
   }
 });
 
+check('touch: pinch zooms, double-tap zooms, swipe navigates', async (page) => {
+  await page.setViewport({ width: 1280, height: 900, hasTouch: true });
+  await page.goto(page.url().split('#')[0] + '#/images_gallery/', { waitUntil: 'networkidle2' });
+  await page.waitForSelector('.markdown-section img');
+  await tick(300);
+  await clickFirstSlide(page);
+  await page.waitForFunction(() =>
+    document.querySelector('#image-lightbox').classList.contains('active')
+  );
+  await tick(300);
+
+  const client = await page.createCDPSession();
+  const touch = (type, points) =>
+    client.send('Input.dispatchTouchEvent', { type, touchPoints: points });
+
+  const box = await page.$eval('.lightbox-image', (img) => {
+    const r = img.getBoundingClientRect();
+    return { x: r.left + r.width / 2, y: r.top + r.height / 2 };
+  });
+
+  // --- pinch out (two fingers moving apart) ---
+  await touch('touchStart', [{ x: box.x - 30, y: box.y }, { x: box.x + 30, y: box.y }]);
+  for (const gap of [50, 80, 110, 140]) {
+    await touch('touchMove', [{ x: box.x - gap, y: box.y }, { x: box.x + gap, y: box.y }]);
+    await tick(20);
+  }
+  await touch('touchEnd', []);
+  await tick(350);
+  const pinched = await scaleOf(page);
+  assert.ok(pinched > 2, `pinch out should zoom, scale=${pinched}`);
+  assert.ok(pinched <= 4.01, `pinch must respect maxScale, scale=${pinched}`);
+
+  // --- pinch back in to 1 ---
+  await touch('touchStart', [{ x: box.x - 140, y: box.y }, { x: box.x + 140, y: box.y }]);
+  for (const gap of [100, 60, 30]) {
+    await touch('touchMove', [{ x: box.x - gap, y: box.y }, { x: box.x + gap, y: box.y }]);
+    await tick(20);
+  }
+  await touch('touchEnd', []);
+  await tick(350);
+  assert.ok((await scaleOf(page)) < 1.05, 'pinch in should return to 1');
+
+  // --- double tap zooms ---
+  const tap = async () => {
+    await touch('touchStart', [{ x: box.x, y: box.y }]);
+    await tick(40);
+    await touch('touchEnd', []);
+  };
+  await tap();
+  await tick(90);
+  await tap();
+  await tick(400);
+  const doubleTapped = await scaleOf(page);
+  assert.ok(doubleTapped > 2, `double tap should zoom, scale=${doubleTapped}`);
+
+  await page.keyboard.press('Escape');
+  await tick(300);
+  assert.equal(
+    await page.$eval('#image-lightbox', (el) => el.classList.contains('active')),
+    false
+  );
+
+  // --- swipe left navigates to the next slide ---
+  await clickFirstSlide(page);
+  await page.waitForFunction(() =>
+    document.querySelector('#image-lightbox').classList.contains('active')
+  );
+  const before = await page.$eval('.lightbox-image', (img) => img.src);
+  await touch('touchStart', [{ x: box.x + 130, y: box.y }]);
+  for (const dx of [80, 30, -20, -70]) {
+    await touch('touchMove', [{ x: box.x + dx, y: box.y }]);
+    await tick(20);
+  }
+  await touch('touchEnd', []);
+  await tick(700);
+  const after = await page.$eval('.lightbox-image', (img) => img.src);
+  assert.notEqual(after, before, 'swipe left should advance one slide');
+
+  await page.setViewport({ width: 1280, height: 900 });
+  await page.keyboard.press('Escape');
+  await tick(200);
+});
+
 /* -------------------------------------------------------------------- run */
 
 const port = await new Promise((resolve) => {
@@ -452,12 +585,17 @@ let failures = 0;
 try {
   const page = await browser.newPage();
   await page.setViewport({ width: 1280, height: 900 });
-  page.on('pageerror', (err) => console.error('  [page error]', err.message));
+
+  // Any uncaught exception in the page fails the check it happened in: a thrown
+  // gesture handler otherwise just looks like "the feature did nothing".
+  let pageErrors = [];
+  const consoleErrors = [];
+  page.on('pageerror', (err) => pageErrors.push(err.message));
   page.on('console', (msg) => {
     // Docsify probes for _sidebar.md in every folder and browsers ask for
     // favicon.ico; those 404s are expected and not plugin errors.
     if (msg.type() === 'error' && !/Failed to load resource/.test(msg.text())) {
-      console.error('  [console]', msg.text());
+      consoleErrors.push(msg.text());
     }
   });
 
@@ -465,14 +603,23 @@ try {
   await waitFor(page, () => !!window.docsifyLightbox, 15000);
 
   for (const { name, fn } of results) {
+    pageErrors = [];
     try {
       await fn(page);
+      if (pageErrors.length) {
+        throw new Error(`uncaught page error: ${pageErrors[0]}`);
+      }
       console.log(`✔ ${name}`);
     } catch (err) {
       failures++;
       console.log(`✖ ${name}`);
       console.log('   ', err.message.split('\n')[0]);
     }
+  }
+
+  if (consoleErrors.length) {
+    console.log(`\n${consoleErrors.length} console error(s):`);
+    for (const message of [...new Set(consoleErrors)]) console.log('  -', message);
   }
 } finally {
   await browser.close();

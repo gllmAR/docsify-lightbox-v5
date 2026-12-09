@@ -11,6 +11,11 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { JSDOM } from 'jsdom';
 
+const HOSTILE_SVG = readFileSync(
+  fileURLToPath(new URL('./fixtures/hostile.svg', import.meta.url)),
+  'utf8'
+);
+
 const PLUGIN_CODE = readFileSync(
   fileURLToPath(new URL('../docsify-lightbox.js', import.meta.url)),
   'utf8'
@@ -204,6 +209,42 @@ test('inline mode injects sanitised SVG from fetch', async () => {
   assert.ok(svg, 'inline <svg> injected');
   assert.equal(svg.querySelectorAll('script').length, 0, 'script nodes stripped');
   assert.equal(env.lightbox().classList.contains('loading'), false);
+});
+
+test('inline mode strips scripts, event handlers and javascript: URLs', async () => {
+  const env = createEnv({ body: '<img src="hostile.svg" data-lightbox="inline">' });
+  env.window.fetch = async () => ({ ok: true, text: async () => HOSTILE_SVG });
+
+  env.api().open(0);
+  await tick(20);
+
+  const svg = env.qs('.lightbox-svg > svg');
+  assert.ok(svg, 'inline <svg> injected');
+  assert.equal(svg.querySelectorAll('script').length, 0, 'script elements removed');
+  assert.equal(svg.hasAttribute('onload'), false, 'root handler removed');
+
+  const evil = env.qs('.lightbox-svg #evil');
+  assert.equal(evil.hasAttribute('onclick'), false);
+  assert.equal(evil.hasAttribute('onmouseover'), false);
+
+  assert.equal(env.qs('.lightbox-svg #js-link').hasAttribute('href'), false);
+  assert.equal(
+    env.qs('.lightbox-svg #js-link-2').hasAttributeNS('http://www.w3.org/1999/xlink', 'href'),
+    false
+  );
+  assert.equal(
+    env.qs('.lightbox-svg #js-link-3').hasAttribute('href'),
+    false,
+    'entity-encoded javascript: is still caught'
+  );
+  assert.equal(env.qs('.lightbox-svg #fo-btn').hasAttribute('onclick'), false, 'foreignObject too');
+
+  // safe links must survive
+  assert.equal(
+    env.qs('.lightbox-svg #ok-link').getAttribute('href'),
+    'https://docsify.js.org'
+  );
+  assert.equal(env.qs('.lightbox-svg #hash-link').getAttribute('href'), '#evil');
 });
 
 test('inline mode falls back to <img> when fetch fails', async () => {
@@ -421,4 +462,80 @@ test('autoInteractive promotes every SVG to interactive', () => {
   });
   const modes = env.api().items().map((item) => item.mode);
   assert.deepEqual([...modes], ['interactive', 'zoom']);
+});
+
+/* ------------------------------------------------------------- geometry */
+
+const geometry = (env) => env.api().geometry;
+const CENTER = { x: 500, y: 300 };
+const SIZE = { width: 800, height: 600 };
+const LIMITS = { min: 1, max: 4 };
+const IDENTITY = { scale: 1, tx: 0, ty: 0 };
+
+test('geometry: zooming at the image centre does not translate', () => {
+  const { zoomStateAt } = geometry(createEnv({ body: '' }));
+  const next = zoomStateAt(IDENTITY, CENTER, SIZE, CENTER, 2, LIMITS);
+  assert.equal(next.scale, 2);
+  assert.equal(next.tx, 0);
+  assert.equal(next.ty, 0);
+});
+
+test('geometry: zooming keeps the content point under the cursor', () => {
+  const { zoomStateAt, contentPointAt } = geometry(createEnv({ body: '' }));
+  // points far enough from the edges that pan limits do not kick in
+  const points = [
+    { x: 500, y: 300 },
+    { x: 640, y: 300 },
+    { x: 500, y: 400 },
+    { x: 400, y: 220 }
+  ];
+
+  for (const point of points) {
+    const before = contentPointAt(IDENTITY, CENTER, point);
+    const next = zoomStateAt(IDENTITY, CENTER, SIZE, point, 2.5, LIMITS);
+    const after = contentPointAt(next, CENTER, point);
+    assert.ok(Math.abs(before.x - after.x) < 1e-9, `x drift at ${JSON.stringify(point)}`);
+    assert.ok(Math.abs(before.y - after.y) < 1e-9, `y drift at ${JSON.stringify(point)}`);
+  }
+});
+
+test('geometry: zoom point offset has the expected sign and magnitude', () => {
+  const { zoomStateAt } = geometry(createEnv({ body: '' }));
+  const next = zoomStateAt(IDENTITY, CENTER, SIZE, { x: 700, y: 300 }, 2, LIMITS);
+  // v = 200, so t' = (700 - 500) - 2 * 200 = -200
+  assert.equal(next.tx, -200);
+  assert.equal(next.ty, 0);
+});
+
+test('geometry: pan offset is clamped to the zoomed overflow', () => {
+  const { zoomStateAt, clampOffset } = geometry(createEnv({ body: '' }));
+  const next = zoomStateAt(IDENTITY, CENTER, SIZE, { x: 1400, y: 300 }, 2, LIMITS);
+  // requested t' = -900, limit = (2 - 1) * 800 / 2 = 400
+  assert.equal(next.tx, -400);
+  assert.equal(clampOffset(1000, 2, 800, 1), 400);
+  assert.equal(clampOffset(-1000, 2, 800, 1), -400);
+  assert.equal(clampOffset(37, 1, 800, 1), 0, 'no panning at scale 1');
+});
+
+test('geometry: scale is clamped and zooming out resets the translation', () => {
+  const { zoomStateAt } = geometry(createEnv({ body: '' }));
+  assert.equal(zoomStateAt(IDENTITY, CENTER, SIZE, CENTER, 99, LIMITS).scale, 4);
+  assert.equal(zoomStateAt(IDENTITY, CENTER, SIZE, CENTER, 0.2, LIMITS).scale, 1);
+
+  const zoomed = { scale: 2, tx: -100, ty: -50 };
+  const out = zoomStateAt(zoomed, CENTER, SIZE, CENTER, 0.5, LIMITS);
+  assert.equal(out.scale, 1);
+  assert.equal(out.tx, 0);
+  assert.equal(out.ty, 0);
+});
+
+test('geometry: pinch ratio composes with the gesture start scale', () => {
+  const { zoomStateAt, clampScale } = geometry(createEnv({ body: '' }));
+  const start = 2;
+  const ratio = 1.5;
+  const next = zoomStateAt({ scale: start, tx: 0, ty: 0 }, CENTER, SIZE, CENTER, clampScale(start * ratio, 1, 4), LIMITS);
+  assert.equal(next.scale, 3);
+
+  const capped = zoomStateAt({ scale: 3, tx: 0, ty: 0 }, CENTER, SIZE, CENTER, clampScale(3 * 4, 1, 4), LIMITS);
+  assert.equal(capped.scale, 4);
 });
