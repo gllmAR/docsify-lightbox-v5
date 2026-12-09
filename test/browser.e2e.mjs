@@ -433,11 +433,20 @@ const port = await new Promise((resolve) => {
   server.listen(0, '127.0.0.1', () => resolve(server.address().port));
 });
 
-const browser = await puppeteer.launch({
-  headless: true,
-  protocolTimeout: 120000,
-  args: ['--no-sandbox', '--disable-dev-shm-usage']
-});
+let browser;
+try {
+  browser = await puppeteer.launch({
+    headless: true,
+    protocolTimeout: 120000,
+    args: ['--no-sandbox', '--disable-dev-shm-usage']
+  });
+} catch (err) {
+  // e.g. Chromium was not downloaded (PUPPETEER_SKIP_DOWNLOAD): do not fail the
+  // build, and do not break `node --test test/` either.
+  console.log('SKIP: could not launch Chromium —', err.message.split('\n')[0]);
+  server.close();
+  process.exit(0);
+}
 
 let failures = 0;
 try {

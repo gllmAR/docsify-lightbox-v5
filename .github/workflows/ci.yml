@@ -26,7 +26,7 @@ jobs:
           cache: npm
       # jsdom only — skip the ~150 MB Chromium download
       - run: PUPPETEER_SKIP_DOWNLOAD=1 npm ci
-      - run: npm test
+      - run: npm test          # unit only: node --test test/lightbox.test.mjs
 
   browser:
     name: browser (chromium)

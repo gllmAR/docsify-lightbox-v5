@@ -35,10 +35,11 @@
     "node": ">=20"
   },
   "scripts": {
-    "test": "node --test test/",
+    "test": "node --test test/lightbox.test.mjs",
     "test:e2e": "node test/browser.e2e.mjs",
     "pretest": "node --check docsify-lightbox.js",
-    "prepublishOnly": "npm test"
+    "prepublishOnly": "npm test",
+    "test:unit": "node --test test/lightbox.test.mjs"
   },
   "devDependencies": {
     "jsdom": "^24.1.3",
