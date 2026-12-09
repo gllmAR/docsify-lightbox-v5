@@ -99,7 +99,47 @@ docsifyLightbox.open('/examples/medias/smil-orbit.svg'); // by src, if it is on 
 docsifyLightbox.open(2);                                  // by index
 ```
 
-## 7. Opting an example out
+## 7. Groups
+
+Prev/next normally walks every slide on the page. `data-lightbox-group` scopes
+the navigation (and the `n / m` counter) to a subset:
+
+<img src="/examples/medias/smil-orbit.svg" alt="Group A, first" data-lightbox="interactive" data-lightbox-group="group-a">
+
+<img src="/examples/medias/linked-nodes.svg" alt="Group A, second" data-lightbox="interactive" data-lightbox-group="group-a">
+
+<img src="/examples/medias/foreignobject-card.svg" alt="Group A, third" data-lightbox="interactive" data-lightbox-group="group-a">
+
+<img src="/medias/vector-complex.svg" alt="Group B, first" data-lightbox="interactive" data-lightbox-group="group-b">
+
+<img src="/medias/capi-oke.svg" alt="Group B, second" data-lightbox="interactive" data-lightbox-group="group-b">
+
+```html
+<img src="a.svg" data-lightbox-group="group-a">
+<img src="b.svg" data-lightbox-group="group-a">
+```
+
+Open one and use the arrows: it stays inside its group, and the counter reads
+`2 / 3` instead of the total page count.
+
+## 8. Video and embedded slides
+
+`<video>` elements are picked up automatically and open with native controls
+(no zoom/pan). Iframes only opt in, because an embedded map usually wants to
+stay where it is.
+
+<video src="/examples/medias/clip.webm" poster="/examples/medias/clip-poster.png" title="Generated clip"></video>
+
+```html
+<video src="/examples/medias/clip.webm" poster="/examples/medias/clip-poster.png" title="Generated clip"></video>
+<iframe src="/examples/medias/smil-orbit.svg" data-lightbox="iframe" title="SMIL demo"></iframe>
+```
+
+An iframe slide (the SMIL example loaded as a document):
+
+<iframe src="/examples/medias/smil-orbit.svg" data-lightbox="iframe" title="SMIL animation" style="width:100%;height:180px;border:0"></iframe>
+
+## 9. Opting an example out
 
 Any image can stay a plain image (no lightbox, link or no action at all):
 
@@ -112,6 +152,11 @@ Any image can stay a plain image (no lightbox, link or no action at all):
 ---
 
 ### Notes & gotchas
+
+- `<video>` slides and `<iframe data-lightbox="iframe">` slides behave like
+  interactive SVG: no zoom/pan, controls stay visible, the download button is
+  hidden for iframes.
+- Groups apply to every slide kind, so a video can share a group with images.
 
 - Interactive slides disable zoom/pan and swipe: the SVG receives the pointer.
   Prev/next buttons, the backdrop and the close button still work.

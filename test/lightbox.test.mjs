@@ -553,3 +553,372 @@ test('geometry: pinch ratio composes with the gesture start scale', () => {
   const capped = zoomStateAt({ scale: 3, tx: 0, ty: 0 }, CENTER, SIZE, CENTER, clampScale(3 * 4, 1, 4), LIMITS);
   assert.equal(capped.scale, 4);
 });
+
+/* ------------------------------------------------- groups, captions, media */
+
+test('groups: prev/next stay inside the same group', async () => {
+  const env = createEnv({
+    body: [
+      '<img src="a.png" data-lightbox-group="one">',
+      '<img src="b.png" data-lightbox-group="two">',
+      '<img src="c.png" data-lightbox-group="one">',
+      '<img src="d.png">',
+      '<img src="e.png" data-lightbox-group="one">'
+    ].join(''),
+    config: { lightbox: { preloadTimeout: 0 } }
+  });
+
+  assert.equal(env.api().items().length, 5);
+  env.api().open('https://example.com/docs/a.png');
+  assert.equal(env.caption(), '');
+  assert.equal(env.qs('.lightbox-counter').textContent, '1 / 3');
+
+  env.qs('.lightbox-next').click();
+  await tick(30);
+  assert.ok(env.shown().endsWith('c.png'), `group jump: ${env.shown()}`);
+  assert.equal(env.qs('.lightbox-counter').textContent, '2 / 3');
+
+  env.qs('.lightbox-next').click();
+  await tick(30);
+  assert.ok(env.shown().endsWith('e.png'));
+  assert.equal(env.qs('.lightbox-counter').textContent, '3 / 3');
+
+  // loops back inside the group only
+  env.qs('.lightbox-next').click();
+  await tick(30);
+  assert.ok(env.shown().endsWith('a.png'));
+  assert.equal(env.qs('.lightbox-counter').textContent, '1 / 3');
+
+  // the ungrouped image is not reachable from a group
+  env.qs('.lightbox-prev').click();
+  await tick(30);
+  assert.ok(env.shown().endsWith('e.png'));
+});
+
+test('ungrouped images form their own group and ignore grouped ones', async () => {
+  const env = createEnv({
+    body: [
+      '<img src="a.png" data-lightbox-group="x">',
+      '<img src="b.png">',
+      '<img src="c.png">'
+    ].join(''),
+    config: { lightbox: { preloadTimeout: 0 } }
+  });
+
+  env.api().open('https://example.com/docs/b.png');
+  assert.equal(env.qs('.lightbox-counter').textContent, '1 / 2');
+  env.qs('.lightbox-next').click();
+  await tick(30);
+  assert.ok(env.shown().endsWith('c.png'));
+});
+
+test('captions fall back to figcaption, title and data-caption', () => {
+  const env = createEnv({
+    body: [
+      '<figure><img src="a.png"><figcaption>From figcaption</figcaption></figure>',
+      '<img src="b.png" title="From title">',
+      '<img src="c.png" data-caption="From data-caption">',
+      '<img src="d.png" alt="From alt">'
+    ].join('')
+  });
+  const captions = env.api().items().map((item) => item.alt);
+  assert.deepEqual([...captions], [
+    'From figcaption',
+    'From title',
+    'From data-caption',
+    'From alt'
+  ]);
+});
+
+test('video elements become media slides', () => {
+  const env = createEnv({
+    body: '<video src="clip.mp4" poster="poster.png" title="Clip"></video>'
+  });
+  const [item] = env.api().items();
+  assert.equal(item.kind, 'video');
+  assert.equal(item.mode, 'media');
+
+  // clicking the element in the page opens it, like an image
+  env.qs('.markdown-section video').click();
+  assert.equal(env.lightbox().classList.contains('active'), true, 'video click opens the lightbox');
+  const video = env.qs('.lightbox-video');
+  assert.ok(video, 'video element created');
+  assert.equal(video.controls, true);
+  assert.equal(video.getAttribute('poster'), 'poster.png');
+  assert.equal(env.lightbox().dataset.mode, 'media');
+  assert.equal(env.caption(), 'Clip');
+  assert.equal(env.qs('.lightbox-counter').hidden, true);
+
+  env.api().close();
+  assert.equal(env.qs('.lightbox-video'), null, 'video removed on close');
+});
+
+test('video can be opted out like an image', () => {
+  const env = createEnv({
+    body: '<video src="clip.mp4" data-lightbox="off"></video><video src="b.mp4"></video>'
+  });
+  assert.deepEqual([...env.api().items().map((i) => i.src.split('/').pop())], ['b.mp4']);
+});
+
+test('iframes are only picked up when they opt in', () => {
+  const env = createEnv({
+    body: [
+      '<iframe src="https://example.com/map"></iframe>',
+      '<iframe src="https://example.com/embed" data-lightbox="iframe" title="Embed"></iframe>'
+    ].join('')
+  });
+  const items = env.api().items();
+  assert.equal(items.length, 1);
+  assert.equal(items[0].kind, 'iframe');
+
+  env.api().open(0);
+  const frame = env.qs('.lightbox-frame');
+  assert.ok(frame);
+  assert.equal(frame.getAttribute('title'), 'Embed');
+  assert.equal(env.qs('.lightbox-download').hidden, true, 'cannot download an iframe');
+});
+
+test('media slides keep their controls (no pointer signal inside)', async () => {
+  const env = createEnv({ body: '<video src="clip.mp4"></video>' });
+  env.api().open(0);
+  await tick(2000); // longer than hideDelay
+  assert.equal(env.qs('.lightbox-controls').classList.contains('fade-out'), false);
+});
+
+test('injectStyles: false leaves the page without the injected sheet', () => {
+  const env = createEnv({
+    body: '<img src="a.png">',
+    config: { lightbox: { injectStyles: false } }
+  });
+  assert.equal(env.document.getElementById('docsify-lightbox-style'), null);
+  assert.ok(env.lightbox(), 'dialog still built');
+});
+
+/* --------------------------------------------------------- keyboard extras */
+
+test('keyboard: + / - / 0 zoom and Home / End navigate', async () => {
+  const env = createEnv({
+    body: '<img src="a.png"><img src="b.png"><img src="c.png">',
+    config: { lightbox: { preloadTimeout: 0 } }
+  });
+  env.api().open(0);
+  layoutImage(env);
+
+  const press = (key) => {
+    env.document.dispatchEvent(new env.window.KeyboardEvent('keydown', { key, bubbles: true }));
+  };
+  const scale = () => Number(/scale\(([\d.]+)\)/.exec(env.qs('.lightbox-image').style.transform)?.[1] || 1);
+
+  press('+');
+  assert.ok(scale() > 1.3, `expected zoom in, got ${scale()}`);
+  press('-');
+  assert.ok(scale() < 1.05, `expected zoom out, got ${scale()}`);
+  press('+');
+  press('0');
+  assert.equal(scale(), 1);
+
+  press('End');
+  await tick(40);
+  assert.ok(env.shown().endsWith('c.png'));
+  press('Home');
+  await tick(40);
+  assert.ok(env.shown().endsWith('a.png'));
+});
+
+/* ------------------------------------------------------ layout-shim tests */
+
+// jsdom has no layout: give the lightbox image a deterministic box so the DOM
+// wrappers around the pure geometry can be exercised too.
+function layoutImage(env, box = {}) {
+  const img = env.qs('.lightbox-image');
+  const rect = Object.assign({ x: 240, y: 150, width: 800, height: 600 }, box);
+  const full = {
+    left: rect.x,
+    top: rect.y,
+    width: rect.width,
+    height: rect.height,
+    right: rect.x + rect.width,
+    bottom: rect.y + rect.height,
+    x: rect.x,
+    y: rect.y
+  };
+  Object.defineProperty(img, 'getBoundingClientRect', { configurable: true, value: () => full });
+  Object.defineProperty(img, 'offsetWidth', { configurable: true, value: rect.width });
+  Object.defineProperty(img, 'offsetHeight', { configurable: true, value: rect.height });
+  return img;
+}
+
+const transformOf = (env) => {
+  const style = env.qs('.lightbox-image').style.transform;
+  const scale = Number(/scale\(([\d.]+)\)/.exec(style)?.[1] || 1);
+  const translate = /translate3d\((-?[\d.]+)px,\s*(-?[\d.]+)px/.exec(style);
+  return { scale, tx: Number(translate?.[1] || 0), ty: Number(translate?.[2] || 0), style };
+};
+
+function touchEvent(env, type, points) {
+  const event = new env.window.Event(type, { bubbles: true, cancelable: true });
+  const touches = points.map((point, i) => ({
+    clientX: point.x,
+    clientY: point.y,
+    screenX: point.x,
+    screenY: point.y,
+    identifier: i
+  }));
+  Object.defineProperty(event, 'touches', { value: type === 'touchend' ? [] : touches });
+  Object.defineProperty(event, 'changedTouches', { value: touches });
+  return event;
+}
+
+test('wheel over the image zooms around the cursor (DOM path)', () => {
+  const env = createEnv({ body: '<img src="a.png">' });
+  env.api().open(0);
+  const img = layoutImage(env);
+
+  img.dispatchEvent(new env.window.WheelEvent('wheel', {
+    deltaY: -300, clientX: 700, clientY: 450, bubbles: true, cancelable: true
+  }));
+
+  const { scale, tx } = transformOf(env);
+  assert.ok(scale > 1.5, `expected zoom, got ${scale}`);
+  assert.ok(tx < 0, `zooming right of centre must pan left, got ${tx}`);
+
+  // wheel outside the image does nothing
+  const before = transformOf(env).style;
+  img.dispatchEvent(new env.window.WheelEvent('wheel', {
+    deltaY: -300, clientX: 10, clientY: 10, bubbles: true, cancelable: true
+  }));
+  assert.equal(transformOf(env).style, before);
+});
+
+test('mouse drag pans a zoomed image and is clamped', () => {
+  const env = createEnv({ body: '<img src="a.png">' });
+  env.api().open(0);
+  const img = layoutImage(env);
+
+  img.dispatchEvent(new env.window.WheelEvent('wheel', {
+    deltaY: -400, clientX: 640, clientY: 450, bubbles: true, cancelable: true
+  }));
+  const zoomed = transformOf(env).scale;
+
+  img.dispatchEvent(new env.window.MouseEvent('mousedown', { clientX: 640, clientY: 450, bubbles: true, cancelable: true }));
+  env.document.dispatchEvent(new env.window.MouseEvent('mousemove', { clientX: 700, clientY: 480, bubbles: true }));
+  env.document.dispatchEvent(new env.window.MouseEvent('mouseup', { bubbles: true }));
+
+  const { tx, ty } = transformOf(env);
+  assert.equal(tx, 60);
+  assert.equal(ty, 30);
+
+  // drag far beyond the overflow limit
+  img.dispatchEvent(new env.window.MouseEvent('mousedown', { clientX: 640, clientY: 450, bubbles: true, cancelable: true }));
+  env.document.dispatchEvent(new env.window.MouseEvent('mousemove', { clientX: 5000, clientY: 5000, bubbles: true }));
+  env.document.dispatchEvent(new env.window.MouseEvent('mouseup', { bubbles: true }));
+
+  const maxX = ((zoomed - 1) * 800) / 2;
+  assert.ok(Math.abs(transformOf(env).tx) <= maxX + 0.5, 'pan must be clamped');
+});
+
+test('double tap zooms, swipe navigates (synthetic touch)', async () => {
+  const env = createEnv({
+    body: '<img src="a.png"><img src="b.png">',
+    config: { lightbox: { preloadTimeout: 0 } }
+  });
+  env.api().open(0);
+  const img = layoutImage(env);
+  const root = env.lightbox();
+
+  const tap = () => {
+    root.dispatchEvent(touchEvent(env, 'touchstart', [{ x: 700, y: 450 }]));
+    root.dispatchEvent(touchEvent(env, 'touchend', [{ x: 700, y: 450 }]));
+  };
+  tap();
+  tap();
+  assert.ok(transformOf(env).scale > 2, `double tap should zoom, got ${transformOf(env).scale}`);
+
+  // back to 1 for the swipe
+  env.document.dispatchEvent(new env.window.KeyboardEvent('keydown', { key: '0', bubbles: true }));
+  assert.equal(transformOf(env).scale, 1);
+
+  const before = env.shown();
+  root.dispatchEvent(touchEvent(env, 'touchstart', [{ x: 800, y: 450 }]));
+  root.dispatchEvent(touchEvent(env, 'touchmove', [{ x: 700, y: 450 }]));
+  root.dispatchEvent(touchEvent(env, 'touchend', [{ x: 600, y: 450 }]));
+  await tick(40);
+
+  assert.notEqual(env.shown(), before, 'swipe left should navigate');
+  assert.ok(env.shown().endsWith('b.png'));
+});
+
+/* ------------------------------------------------------------- download */
+
+test('download fetches the bytes so cross-origin files keep their name', async () => {
+  const env = createEnv({ body: '<img src="img/photo.png" alt="Photo">' });
+  env.api().open(0);
+
+  const saved = [];
+  env.window.URL.createObjectURL = () => 'blob:fake';
+  env.window.URL.revokeObjectURL = () => {};
+  env.window.fetch = async () => ({
+    ok: true,
+    blob: async () => new env.window.Blob(['bytes'], { type: 'image/png' })
+  });
+  env.window.HTMLAnchorElement.prototype.click = function () {
+    saved.push({ href: this.getAttribute('href'), download: this.getAttribute('download') });
+  };
+
+  env.qs('.lightbox-download').dispatchEvent(
+    new env.window.MouseEvent('click', { bubbles: true, cancelable: true })
+  );
+  await tick(20);
+
+  assert.equal(saved.length, 1, 'one programmatic download');
+  assert.equal(saved[0].href, 'blob:fake');
+  assert.equal(saved[0].download, 'photo.png');
+});
+
+/* -------------------------------------------------------- CSP / stylesheet */
+
+test('the shipped stylesheet matches the injected defaults', () => {
+  const pluginSource = readFileSync(
+    fileURLToPath(new URL('../docsify-lightbox.js', import.meta.url)),
+    'utf8'
+  );
+  const start = pluginSource.indexOf('var LIGHTBOX_CSS = `') + 'var LIGHTBOX_CSS = `'.length;
+  const injected = pluginSource.slice(start, pluginSource.indexOf('`;', start)).trim();
+
+  const shipped = readFileSync(
+    fileURLToPath(new URL('../docsify-lightbox.css', import.meta.url)),
+    'utf8'
+  ).trim();
+
+  assert.ok(
+    shipped.endsWith(injected),
+    'docsify-lightbox.css is stale — run `npm run build:css`'
+  );
+});
+
+test('strict CSP setup: external stylesheet + injectStyles: false', () => {
+  const env = createEnv({
+    body: '<img src="a.png">',
+    config: { lightbox: { injectStyles: false } }
+  });
+  env.api().open(0);
+  // the dialog works without the injected sheet; the external one styles it
+  assert.equal(env.document.getElementById('docsify-lightbox-style'), null);
+  assert.equal(env.lightbox().classList.contains('active'), true);
+  assert.ok(env.qs('.lightbox-image').getAttribute('src').endsWith('a.png'));
+});
+
+test('mixed slides keep document order', () => {
+  const env = createEnv({
+    body: [
+      '<img src="one.png">',
+      '<video src="two.mp4"></video>',
+      '<iframe src="https://example.com/embed" data-lightbox="iframe"></iframe>',
+      '<img src="three.png">'
+    ].join('')
+  });
+
+  const order = env.api().items().map((item) => item.kind);
+  assert.deepEqual([...order], ['image', 'video', 'iframe', 'image']);
+  assert.deepEqual([...env.api().items().map((i) => i.index)], [0, 1, 2, 3]);
+});

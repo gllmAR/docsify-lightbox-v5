@@ -1,5 +1,6 @@
+// @ts-check
 /*!
- * docsify-lightbox v5.1.0
+ * docsify-lightbox v5.2.0
  * Self-contained lightbox plugin for Docsify (v4 / v5).
  *
  * - zoom / pan: wheel, click-drag, pinch, double-tap, swipe navigation
@@ -21,13 +22,28 @@
   /* ------------------------------------------------------------------ consts */
 
   var SVG_MIME = 'image/svg+xml';
+
+  /**
+   * @typedef {Object} DocsifyGlobal
+   * @property {Array<(hook: any, vm: any) => void>} [plugins]
+   * @property {any} [lightbox]
+   *
+   * @typedef {Window & {
+   *   $docsify?: DocsifyGlobal,
+   *   docsifyLightbox?: any
+   * }} DocsifyWindow
+   */
+  var docsifyWindow = /** @type {DocsifyWindow} */ (window);
   var EPS = 0.01;
   var MODE_ZOOM = 'zoom';
   var MODE_INTERACTIVE = 'interactive';
+  var MODE_MEDIA = 'media';
   var OFF_VALUES = ['off', 'none', 'false', 'no', 'disable', 'disabled'];
 
   var DEFAULTS = {
     selector: '.markdown-section img',
+    videoSelector: '.markdown-section video',
+    iframeSelector: '.markdown-section iframe',
     // How to render an interactive SVG: 'object' (scripts, links, SMIL - fully
     // isolated) or 'inline' (CSS animations + links, inherits page styles).
     svgMode: 'object',
@@ -40,12 +56,24 @@
     hideDelay: 1800,
     loop: true,
     preloadTimeout: 10000,
+    // inject the defaults as a <style> element; set false for strict CSP and
+    // load docsify-lightbox.css yourself
+    injectStyles: true,
+    // warm the browser cache for the neighbouring slides
+    preloadNeighbours: true,
+    // fetch same-origin/CORS files so `download` also works cross-origin
+    downloadBlob: true,
+    // keyboard zoom step (+ / -)
+    zoomStep: 1.35,
     labels: {
       dialog: 'Image viewer',
       prev: 'Previous image',
       next: 'Next image',
       close: 'Close lightbox',
-      download: 'Download image'
+      download: 'Download image',
+      counter: '{n} / {m}',
+      video: 'Video player',
+      fullscreen: 'Toggle fullscreen'
     }
   };
 
@@ -155,6 +183,40 @@
 }
 #image-lightbox .lightbox-caption:empty {
   display: none;
+}
+#image-lightbox .lightbox-counter {
+  position: fixed;
+  top: 18px;
+  right: 18px;
+  z-index: 1001;
+  color: white;
+  font-size: 13px;
+  font-variant-numeric: tabular-nums;
+  padding: 4px 10px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.15);
+  backdrop-filter: blur(5px);
+  -webkit-backdrop-filter: blur(5px);
+  transition: opacity 0.3s ease;
+}
+#image-lightbox .lightbox-counter[hidden],
+#image-lightbox .lightbox-counter.fade-out {
+  display: none;
+}
+#image-lightbox .lightbox-media {
+  display: block;
+  width: 100%;
+  min-height: 0;
+}
+#image-lightbox .lightbox-video,
+#image-lightbox .lightbox-frame {
+  display: block;
+  width: 100%;
+  height: min(72vh, 820px);
+  border: 0;
+  border-radius: 8px;
+  background: #000;
+  object-fit: contain;
 }
 #image-lightbox .lightbox-controls {
   position: fixed;
@@ -460,6 +522,14 @@ to { transform: translate(-50%, -50%) rotate(360deg); }
 
   /* ------------------------------------------------------------------ plugin */
 
+  /**
+   * @type {((hook: any, vm: any) => void) & {
+   *   open?: (target: any) => boolean,
+   *   close?: () => void,
+   *   refresh?: () => any[],
+   *   items?: () => any[]
+   * }}
+   */
   var lightboxPlugin = function (hook, vm) {
     var cfg = null;
     var els = {};
@@ -504,7 +574,7 @@ to { transform: translate(-50%, -50%) rotate(360deg); }
     /* ------------------------------------------------------------- config */
 
     function readConfig() {
-      var user = (window.$docsify && window.$docsify.lightbox) || {};
+      var user = (docsifyWindow.$docsify && docsifyWindow.$docsify.lightbox) || {};
       var config = {};
       var key;
       for (key in DEFAULTS) {
@@ -543,10 +613,12 @@ to { transform: translate(-50%, -50%) rotate(360deg); }
       root.setAttribute('inert', '');
       root.innerHTML =
         '<div class="lightbox-caption" aria-live="polite"></div>' +
+        '<div class="lightbox-counter" aria-hidden="true" hidden></div>' +
         '<div class="lightbox-content">' +
           '<div class="lightbox-loading" aria-hidden="true"></div>' +
-          '<img src="" alt="" class="lightbox-image" hidden>' +
+          '<img src="" alt="" class="lightbox-image" decoding="async" hidden>' +
           '<div class="lightbox-svg"></div>' +
+          '<div class="lightbox-media"></div>' +
         '</div>' +
         '<div class="lightbox-controls">' +
           '<button type="button" class="lightbox-prev" aria-label="' + cfg.labels.prev + '">&lsaquo;</button>' +
@@ -567,6 +639,8 @@ to { transform: translate(-50%, -50%) rotate(360deg); }
       els.content = root.querySelector('.lightbox-content');
       els.img = root.querySelector('.lightbox-image');
       els.svgHost = root.querySelector('.lightbox-svg');
+      els.mediaHost = root.querySelector('.lightbox-media');
+      els.counter = root.querySelector('.lightbox-counter');
       els.caption = root.querySelector('.lightbox-caption');
       els.controls = root.querySelector('.lightbox-controls');
       els.close = root.querySelector('.lightbox-close');
@@ -662,9 +736,9 @@ to { transform: translate(-50%, -50%) rotate(360deg); }
       els.controls.classList.remove('fade-out');
       els.caption.classList.remove('fade-out');
 
-      // An <object> swallows pointer events, so we cannot see the user moving
-      // over the diagram: keep the controls available instead of guessing.
-      if (mode === MODE_INTERACTIVE) return;
+      // An <object>/<video>/<iframe> swallows pointer events, so we cannot see
+      // the user moving over it: keep the controls available instead of guessing.
+      if (mode !== MODE_ZOOM) return;
 
       hideTimer = setTimeout(function () {
         if (!isActive()) return;
@@ -683,6 +757,20 @@ to { transform: translate(-50%, -50%) rotate(360deg); }
       });
     }
 
+    function updateCounter(siblings, item) {
+      if (!els.counter) return;
+      if (siblings.length < 2) {
+        els.counter.hidden = true;
+        els.counter.textContent = '';
+        return;
+      }
+      var position = siblings.indexOf(item) + 1;
+      els.counter.hidden = false;
+      els.counter.textContent = String(cfg.labels.counter)
+        .replace('{n}', String(position))
+        .replace('{m}', String(siblings.length));
+    }
+
     function toggleNav(show) {
       var hidden = !show;
       els.prev.hidden = hidden;
@@ -693,16 +781,38 @@ to { transform: translate(-50%, -50%) rotate(360deg); }
 
     /* -------------------------------------------------------- items / mode */
 
-    function resolveItem(img, position) {
+    // alt -> <figcaption> (docsify-img-caption) -> title -> data-caption
+    function captionFor(el) {
+      var alt = (el.getAttribute('alt') || '').trim();
+      if (alt) return alt;
+
+      var figure = el.closest ? el.closest('figure') : null;
+      var figcaption = figure && figure.querySelector('figcaption');
+      if (figcaption && figcaption.textContent.trim()) return figcaption.textContent.trim();
+
+      var title = (el.getAttribute('title') || '').trim();
+      if (title) return title;
+
+      return (el.getAttribute('data-caption') || '').trim();
+    }
+
+    function groupFor(el) {
+      var group = el.getAttribute('data-lightbox-group');
+      return group ? group.trim() : null;
+    }
+
+    function isOptedOut(el) {
+      var raw = (el.getAttribute('data-lightbox') || '').trim().toLowerCase();
+      return el.hasAttribute('data-no-lightbox') ||
+        el.classList.contains('no-lightbox') ||
+        OFF_VALUES.indexOf(raw) !== -1;
+    }
+
+    function resolveItem(img) {
       var raw = (img.getAttribute('data-lightbox') || '').trim().toLowerCase();
       var explicit = raw !== '';
 
-      // --- opt out (per image) ---
-      if (img.hasAttribute('data-no-lightbox') ||
-          img.classList.contains('no-lightbox') ||
-          OFF_VALUES.indexOf(raw) !== -1) {
-        return null;
-      }
+      if (isOptedOut(img)) return null;
 
       // Images wrapped in a link keep their native behaviour unless opted in.
       if (!explicit && img.closest('a')) return null;
@@ -728,40 +838,119 @@ to { transform: translate(-50%, -50%) rotate(360deg); }
 
       return {
         el: img,
-        index: position,
+        kind: 'image',
+        index: 0,
         src: src,
-        alt: img.getAttribute('alt') || '',
+        alt: captionFor(img),
+        group: groupFor(img),
         mode: itemMode,
         render: render
       };
     }
 
+    function resolveVideo(video) {
+      if (isOptedOut(video)) return null;
+      var source = video.querySelector('source[src]');
+      var src = video.currentSrc || video.getAttribute('src') ||
+        (source ? source.src : '');
+      if (!src) return null;
+
+      return {
+        el: video,
+        kind: 'video',
+        index: 0,
+        src: src,
+        poster: video.getAttribute('poster') || '',
+        alt: captionFor(video) || video.getAttribute('aria-label') || '',
+        group: groupFor(video),
+        mode: MODE_MEDIA,
+        render: 'video'
+      };
+    }
+
+    // iframes are only picked up when they opt in, since an embedded map or
+    // video player usually wants to stay where it is
+    function resolveIframe(frame) {
+      var raw = (frame.getAttribute('data-lightbox') || '').trim().toLowerCase();
+      if (raw !== 'iframe' && raw !== 'embed') return null;
+      var src = frame.getAttribute('src');
+      if (!src) return null;
+
+      return {
+        el: frame,
+        kind: 'iframe',
+        index: 0,
+        src: src,
+        alt: captionFor(frame) || frame.getAttribute('title') || '',
+        group: groupFor(frame),
+        mode: MODE_MEDIA,
+        render: 'iframe'
+      };
+    }
+
+    function byDocumentOrder(a, b) {
+      if (a.el === b.el) return 0;
+      if (!a.el || !b.el) return 0;
+      // DOCUMENT_POSITION_FOLLOWING
+      return a.el.compareDocumentPosition(b.el) & 4 ? -1 : 1;
+    }
+
+    function siblingsOf(item) {
+      if (!item) return [];
+      var group = item.group || null;
+      return items.filter(function (candidate) {
+        return (candidate.group || null) === group;
+      });
+    }
+
     function refreshItems() {
-      var nodes;
-      try {
-        nodes = Array.prototype.slice.call(document.querySelectorAll(cfg.selector));
-      } catch (e) {
-        nodes = [];
+      var found = [];
+
+      function collect(selector, resolver) {
+        var nodes;
+        try {
+          nodes = document.querySelectorAll(selector);
+        } catch (e) {
+          return;
+        }
+        for (var i = 0; i < nodes.length; i++) {
+          var item = resolver(nodes[i]);
+          if (item) found.push(item);
+        }
       }
-      items = [];
-      for (var i = 0; i < nodes.length; i++) {
-        var item = resolveItem(nodes[i], items.length);
-        if (item) items.push(item);
-      }
+
+      collect(cfg.selector, resolveItem);
+      collect(cfg.videoSelector, resolveVideo);
+      collect(cfg.iframeSelector, resolveIframe);
+
+      found.sort(byDocumentOrder);
+      for (var i = 0; i < found.length; i++) found[i].index = i;
+      items = found;
       return items;
     }
 
     /* --------------------------------------------------------------- show */
 
-    function teardownSvg() {
-      svgToken++;
-      if (els.svgHost) {
-        if (typeof els.svgHost.replaceChildren === 'function') {
-          els.svgHost.replaceChildren();
-        } else {
-          els.svgHost.innerHTML = '';
+    function clearHost(host) {
+      if (!host) return;
+      if (typeof host.replaceChildren === 'function') host.replaceChildren();
+      else host.innerHTML = '';
+    }
+
+    function teardownMedia() {
+      svgToken++; // cancels pending inline fetches
+      var video = els.mediaHost && els.mediaHost.querySelector('video');
+      if (video) {
+        try {
+          video.pause();
+        } catch (e) {
+          /* ignore */
         }
+        video.removeAttribute('src');
+        if (typeof video.load === 'function') video.load();
       }
+      clearHost(els.mediaHost);
+      clearHost(els.svgHost);
       if (els.content) els.content.classList.remove('interactive');
     }
 
@@ -777,20 +966,32 @@ to { transform: translate(-50%, -50%) rotate(360deg); }
       current = item;
       mode = item.mode;
 
+      var siblings = siblingsOf(item);
+
       els.root.dataset.mode = mode;
+      els.root.dataset.kind = item.kind || 'image';
       els.caption.textContent = item.alt || '';
-      els.root.setAttribute('aria-label', item.alt || cfg.labels.dialog);
+      els.root.setAttribute('aria-label', item.alt || defaultLabelFor(item));
+
+      updateCounter(siblings, item);
+      toggleNav(siblings.length > 1);
 
       if (els.download) {
         els.download.href = item.src;
         els.download.setAttribute('download', downloadName(item));
-        els.download.hidden = false;
+        // an embedded frame cannot be downloaded
+        els.download.hidden = item.kind === 'iframe';
       }
 
-      toggleNav(items.length > 1);
-      teardownSvg();
+      teardownMedia();
 
-      if (mode === MODE_INTERACTIVE) {
+      if (mode === MODE_MEDIA) {
+        els.img.hidden = true;
+        els.img.removeAttribute('src');
+        els.img.classList.remove('lightbox-fade', 'lightbox-fade-in');
+        els.content.classList.add('interactive');
+        renderMedia(item);
+      } else if (mode === MODE_INTERACTIVE) {
         els.img.hidden = true;
         els.img.removeAttribute('src');
         els.img.classList.remove('lightbox-fade', 'lightbox-fade-in', 'zoomable');
@@ -813,9 +1014,61 @@ to { transform: translate(-50%, -50%) rotate(360deg); }
         } else {
           els.img.classList.add('lightbox-fade-in');
         }
+        preloadNeighbours(item);
       }
 
       showControls();
+    }
+
+    function defaultLabelFor(item) {
+      return item.kind === 'video' ? cfg.labels.video : cfg.labels.dialog;
+    }
+
+    function preloadNeighbours(item) {
+      if (!cfg.preloadNeighbours || item.mode !== MODE_ZOOM) return;
+      var siblings = siblingsOf(item);
+      if (siblings.length < 2) return;
+      var position = siblings.indexOf(item);
+
+      [position - 1, position + 1].forEach(function (offset) {
+        var neighbour = siblings[(offset + siblings.length) % siblings.length];
+        if (!neighbour || neighbour.mode !== MODE_ZOOM || neighbour === item) return;
+        var preload = new Image();
+        preload.decoding = 'async';
+        preload.src = neighbour.src;
+      });
+    }
+
+    function renderMedia(item) {
+      if (item.render === 'video') {
+        var video = document.createElement('video');
+        video.className = 'lightbox-video';
+        video.controls = true;
+        video.autoplay = true;
+        video.playsInline = true;
+        video.preload = 'metadata';
+        if (item.poster) video.poster = item.poster;
+        video.src = item.src;
+        video.setAttribute('aria-label', item.alt || cfg.labels.video);
+        els.mediaHost.appendChild(video);
+        els.root.classList.remove('loading');
+        return;
+      }
+
+      var source = item.el;
+      var frame = document.createElement('iframe');
+      frame.className = 'lightbox-frame';
+      frame.src = item.src;
+      frame.setAttribute('title', item.alt || cfg.labels.dialog);
+      if (source && source.getAttribute('sandbox') !== null) {
+        frame.setAttribute('sandbox', source.getAttribute('sandbox') || '');
+      }
+      if (source && source.getAttribute('allow')) {
+        frame.setAttribute('allow', source.getAttribute('allow'));
+      }
+      frame.setAttribute('allowfullscreen', '');
+      els.mediaHost.appendChild(frame);
+      els.root.classList.remove('loading');
     }
 
     /* --------------------------------------------------------------- svg */
@@ -878,7 +1131,10 @@ to { transform: translate(-50%, -50%) rotate(360deg); }
         })
         .then(function (text) {
           if (token !== svgToken) return;
-          var doc = new window.DOMParser().parseFromString(text, SVG_MIME);
+          var doc = new window.DOMParser().parseFromString(
+            text,
+            /** @type {DOMParserSupportedType} */ (SVG_MIME)
+          );
           var root = doc.documentElement;
           if (!root || root.nodeName.toLowerCase() !== 'svg') {
             throw new Error('not an SVG document');
@@ -928,7 +1184,7 @@ to { transform: translate(-50%, -50%) rotate(360deg); }
       document.body.style.overflow = prevOverflow || '';
       prevOverflow = '';
 
-      teardownSvg();
+      teardownMedia();
       resetZoom(false);
       els.img.removeAttribute('src');
       current = null;
@@ -960,8 +1216,8 @@ to { transform: translate(-50%, -50%) rotate(360deg); }
         show(item);
       }
 
-      // Interactive SVGs load themselves; <object>/inline handle their own state.
-      if (item.mode === MODE_INTERACTIVE) {
+      // Only images need preloading; SVG and media slides load themselves.
+      if (item.mode !== MODE_ZOOM) {
         settle();
         return;
       }
@@ -975,14 +1231,22 @@ to { transform: translate(-50%, -50%) rotate(360deg); }
     }
 
     function navigate(direction) {
-      if (!current || items.length < 2) return;
-      var step = direction === 'prev' || direction === -1 ? -1 : 1;
-      var next = current.index + step;
+      if (!current) return;
+      var siblings = siblingsOf(current);
+      if (siblings.length < 2) return;
 
-      if (!cfg.loop && (next < 0 || next >= items.length)) return;
-      next = (next % items.length + items.length) % items.length;
-
-      loadSlide(items[next]);
+      var position = siblings.indexOf(current);
+      var next;
+      if (direction === 'first') next = 0;
+      else if (direction === 'last') next = siblings.length - 1;
+      else {
+        var step = direction === 'prev' || direction === -1 ? -1 : 1;
+        next = position + step;
+        if (!cfg.loop && (next < 0 || next >= siblings.length)) return;
+        next = (next % siblings.length + siblings.length) % siblings.length;
+      }
+      if (next === position) return;
+      loadSlide(siblings[next]);
     }
 
     /* ------------------------------------------------------------- gestures */
@@ -1015,8 +1279,8 @@ to { transform: translate(-50%, -50%) rotate(360deg); }
     function onTouchStart(e) {
       if (!isActive()) return;
       showControls();
-      // Interactive SVGs own their pointer handling (no zoom, pan or swipe).
-      if (mode === MODE_INTERACTIVE) return;
+      // Only zoomable images take gestures; SVG/media slides own their pointer.
+      if (mode !== MODE_ZOOM) return;
       var touches = e.touches;
 
       if (touches.length === 1) {
@@ -1039,7 +1303,7 @@ to { transform: translate(-50%, -50%) rotate(360deg); }
     }
 
     function onTouchMove(e) {
-      if (!isActive() || mode === MODE_INTERACTIVE) return;
+      if (!isActive() || mode !== MODE_ZOOM) return;
       var touches = e.touches;
 
       if (touches.length === 2 && g.mode === 'pinch') {
@@ -1080,7 +1344,7 @@ to { transform: translate(-50%, -50%) rotate(360deg); }
     }
 
     function onTouchEnd(e) {
-      if (!isActive() || mode === MODE_INTERACTIVE) return;
+      if (!isActive() || mode !== MODE_ZOOM) return;
       cancelRaf();
 
       var gesture = g.mode;
@@ -1204,6 +1468,7 @@ to { transform: translate(-50%, -50%) rotate(360deg); }
       // listeners and leave stale `data-*` markers on the clones.
       document.addEventListener('click', onThumbnailClick);
 
+      els.download.addEventListener('click', onDownloadClick);
       els.close.addEventListener('click', close);
       els.prev.addEventListener('click', function () { navigate('prev'); });
       els.next.addEventListener('click', function () { navigate('next'); });
@@ -1220,18 +1485,104 @@ to { transform: translate(-50%, -50%) rotate(360deg); }
         } else if (e.key === 'ArrowRight') {
           e.preventDefault();
           navigate('next');
+        } else if (e.key === 'Home') {
+          e.preventDefault();
+          navigate('first');
+        } else if (e.key === 'End') {
+          e.preventDefault();
+          navigate('last');
+        } else if (e.key === '+' || e.key === '=') {
+          e.preventDefault();
+          zoomCentreBy(cfg.zoomStep);
+        } else if (e.key === '-' || e.key === '_') {
+          e.preventDefault();
+          zoomCentreBy(1 / cfg.zoomStep);
+        } else if (e.key === '0') {
+          e.preventDefault();
+          resetZoom(true);
+        } else if (e.key === 'f' || e.key === 'F') {
+          e.preventDefault();
+          toggleFullscreen();
         } else if (e.key === 'Tab') {
           trapFocus(e);
         }
       });
     }
 
+    // `download` is ignored for cross-origin files; fetching the bytes and
+    // handing the browser a blob URL makes the filename stick.
+    function onDownloadClick(event) {
+      if (!cfg.downloadBlob || !current || !current.src) return;
+      if (/^data:/i.test(current.src)) return;
+
+      var item = current;
+      event.preventDefault();
+
+      function save(blob) {
+        var objectUrl = URL.createObjectURL(blob);
+        triggerDownload(objectUrl, downloadName(item));
+        window.setTimeout(function () { URL.revokeObjectURL(objectUrl); }, 10000);
+      }
+
+      function triggerDownload(href, filename) {
+        var link = document.createElement('a');
+        link.href = href;
+        link.download = filename;
+        link.rel = 'noopener';
+        document.body.appendChild(link);
+        link.click();
+        link.remove();
+      }
+
+      if (typeof window.fetch !== 'function') {
+        triggerDownload(item.src, downloadName(item));
+        return;
+      }
+
+      window.fetch(item.src, { credentials: 'same-origin' })
+        .then(function (response) {
+          if (!response.ok) throw new Error('HTTP ' + response.status);
+          return response.blob();
+        })
+        .then(save)
+        .catch(function () {
+          // opaque/CORS-blocked: let the browser do whatever it can
+          triggerDownload(item.src, downloadName(item));
+        });
+    }
+
+    function zoomCentreBy(factor) {
+      if (!isActive() || mode !== MODE_ZOOM || !els.img) return;
+      var rect = els.img.getBoundingClientRect();
+      zoomAt(rect.left + rect.width / 2, rect.top + rect.height / 2, scale * factor, true);
+      showControls();
+    }
+
+    function toggleFullscreen() {
+      if (!els.root) return;
+      if (document.fullscreenElement) {
+        if (document.exitFullscreen) document.exitFullscreen();
+        return;
+      }
+      if (typeof els.root.requestFullscreen === 'function') {
+        var request = els.root.requestFullscreen();
+        if (request && typeof request.catch === 'function') request.catch(function () {});
+      }
+    }
+
+    var CLICKABLE = ['IMG', 'VIDEO', 'IFRAME'];
+
     function onThumbnailClick(e) {
       if (isActive()) return;
       var target = e.target;
-      if (!target || target.nodeType !== 1 || target.tagName !== 'IMG') return;
+      if (!target || target.nodeType !== 1) return;
+      if (CLICKABLE.indexOf(target.tagName) === -1) return;
+
+      var selector = target.tagName === 'VIDEO' ? cfg.videoSelector
+        : target.tagName === 'IFRAME' ? cfg.iframeSelector
+        : cfg.selector;
       try {
-        if (!target.matches(cfg.selector)) return;
+        if (!target.matches(selector)) return;
       } catch (err) {
         return;
       }
@@ -1282,7 +1633,7 @@ to { transform: translate(-50%, -50%) rotate(360deg); }
       if (inited) return;
       inited = true;
       cfg = readConfig();
-      injectStyles();
+      if (cfg.injectStyles !== false) injectStyles();
       buildDom();
       if (!('inert' in window.HTMLElement.prototype)) {
         els.root.classList.add('no-inert');
@@ -1354,13 +1705,14 @@ to { transform: translate(-50%, -50%) rotate(360deg); }
 
   /* ------------------------------------------------------------- register */
 
-  window.$docsify = window.$docsify || {};
-  window.$docsify.plugins = window.$docsify.plugins || [];
-  window.$docsify.plugins.push(lightboxPlugin);
+  docsifyWindow.$docsify = docsifyWindow.$docsify || {};
+  docsifyWindow.$docsify.plugins = docsifyWindow.$docsify.plugins || [];
+  docsifyWindow.$docsify.plugins.push(lightboxPlugin);
 
   // Public API. The factory properties only exist once Docsify has instantiated
   // the plugin, hence the typeof guards.
-  window.docsifyLightbox = {
+  docsifyWindow.docsifyLightbox = {
+    version: '5.2.0',
     open: function (target) {
       return typeof lightboxPlugin.open === 'function' && lightboxPlugin.open(target);
     },
