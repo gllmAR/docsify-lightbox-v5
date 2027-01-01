@@ -67,7 +67,7 @@ jobs:
       # Snapshots are platform-keyed; a missing reference is created instead of
       # failing, so the first run uploads Linux references as an artifact.
       - run: npm run test:visual
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         if: always()
         with:
           name: visual-snapshots-${{ runner.os }}
