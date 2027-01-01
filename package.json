@@ -50,10 +50,10 @@
   },
   "devDependencies": {
     "axe-core": "^4.14.1",
-    "jsdom": "^31.0.1",
-    "pixelmatch": "^6.0.0",
+    "jsdom": "^31.3.0",
+    "pixelmatch": "^8.0.0",
     "pngjs": "^7.0.0",
-    "puppeteer": "^26.0.0",
-    "typescript": "^5.9.3"
+    "puppeteer": "^26.3.0",
+    "typescript": "^7.1.2"
   }
 }
